@@ -1,0 +1,44 @@
+import React from "react";
+import { View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { AppProvider, useApp } from "../src/context/AppContext";
+import { AnimatedSplash } from "../src/components/AnimatedSplash";
+import { COLORS } from "../src/constants/theme";
+
+function AppShell() {
+  const { ready } = useApp();
+
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <StatusBar style="light" backgroundColor={COLORS.bg} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: COLORS.bg },
+          animation: "slide_from_right",
+        }}
+      >
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="battery-guide" />
+      </Stack>
+      <AnimatedSplash appReady={ready} />
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <SafeAreaProvider>
+        <AppProvider>
+          <AppShell />
+        </AppProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

@@ -1,0 +1,581 @@
+import React, { useState } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import { AppIcon } from "../src/components/AppIcon";
+import * as Device from "expo-device";
+import { useApp } from "../src/context/AppContext";
+import type { LanguageMode, UiLanguage } from "../src/types";
+import {
+  COLORS,
+  MIN_TOUCH_TARGET,
+  OVERLAY_PLAY_REVIEW_EXPLANATION,
+  RADII,
+  SPACING,
+} from "../src/constants/theme";
+
+const VOICE_LANGUAGES: Array<{ code: LanguageMode; label: string; sub: string }> = [
+  { code: "en-IN", label: "English (India)", sub: "en-IN" },
+  { code: "hi-IN", label: "हिन्दी (Hindi)", sub: "hi-IN" },
+  { code: "mr-IN", label: "मराठी (Marathi)", sub: "mr-IN" },
+  { code: "mixed", label: "Mixed", sub: "English · हिन्दी · मराठी" },
+];
+
+const LEAD_OPTIONS = [0, 10, 15, 30, 60] as const;
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const {
+    settings,
+    t,
+    permissions,
+    bubbleRunning,
+    batteryUnrestricted,
+    exactAlarmsAllowed,
+    isMockMode,
+    stats,
+    requestUnrestrictedBattery,
+    openExactAlarmSettings,
+    updateSettings,
+    setBubbleEnabled,
+    sendTestAlert,
+    deleteAllUserData,
+  } = useApp();
+
+  const [testSent, setTestSent] = useState(false);
+
+  const uiLanguageOptions: Array<{ code: UiLanguage; label: string }> = [
+    { code: "auto", label: t.langAuto },
+    { code: "en", label: "English" },
+    { code: "hi", label: "हिन्दी (Hindi)" },
+    { code: "mr", label: "मराठी (Marathi)" },
+  ];
+
+  const handleTestNotification = async () => {
+    const ok = await sendTestAlert();
+    if (ok) {
+      setTestSent(true);
+      setTimeout(() => setTestSent(false), 5500);
+    } else {
+      Alert.alert(
+        t.secReminders,
+        "Enable notification permission in Android settings to receive task alerts."
+      );
+    }
+  };
+
+  const handleSendFeedback = async () => {
+    const avgSec =
+      stats.avgTapToSavedMs > 0
+        ? `${(stats.avgTapToSavedMs / 1000).toFixed(2)}s`
+        : "N/A";
+
+    const report = [
+      "Bubble — Diagnostics",
+      `Device: ${Device.manufacturer ?? "Android"} ${Device.modelName ?? ""} (Android ${Device.osVersion ?? "?"})`,
+      `Parser: ${isMockMode ? "On-device rules" : "Gemini Cloud (auto offline fallback)"}`,
+      `Voice language: ${settings.language}`,
+      `UI language: ${settings.uiLanguage}`,
+      `Advance alert: ${settings.reminderLeadMinutes} min`,
+      "---",
+      `Created today: ${stats.tasksCreatedToday}`,
+      `Daily average: ${stats.tasksPerDayAvg}`,
+      `Total created: ${stats.totalTasksCreated}`,
+      `Overlay opens: ${stats.bubbleOpens}`,
+      `Avg tap-to-save: ${avgSec}`,
+      `Rejections: ${stats.rejectionCount}`,
+      `Quick edits (<10s): ${stats.editsWithin10sCount}`,
+      `Overdue now: ${stats.currentStaleCount}`,
+    ].join("\n");
+
+    await Share.share({
+      title: "Bubble Diagnostics",
+      message: report,
+    });
+  };
+
+  const handleDeleteAllData = () => {
+    Alert.alert(
+      t.deleteAllData,
+      "All tasks, reminders, and settings on this device will be permanently removed.",
+      [
+        { text: t.cancel, style: "cancel" },
+        {
+          text: t.delete,
+          style: "destructive",
+          onPress: async () => {
+            await deleteAllUserData();
+            router.replace("/onboarding");
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={styles.backBtn}
+        >
+          <AppIcon name="arrow-back" size={21} color={COLORS.textPrimary} />
+        </Pressable>
+        <Text style={styles.headerTitle}>{t.settingsTitle}</Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Floating Mic */}
+        <Text style={styles.sectionLabel}>{t.secFloatingMic}</Text>
+        <View style={styles.group}>
+          <View style={styles.row}>
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>{t.showOverApps}</Text>
+              <Text style={styles.rowSub}>
+                {bubbleRunning
+                  ? t.showOverAppsOn
+                  : permissions.overlay
+                  ? t.showOverAppsOff
+                  : t.showOverAppsNoPerm}
+              </Text>
+            </View>
+            <Switch
+              value={bubbleRunning}
+              onValueChange={(next) => {
+                setBubbleEnabled(next).catch(() => {});
+              }}
+              trackColor={{ false: COLORS.surfaceElevated, true: COLORS.accent }}
+              thumbColor={COLORS.textPrimary}
+              accessibilityLabel="Toggle floating mic"
+            />
+          </View>
+
+          <View style={styles.divider} />
+
+          <Pressable
+            onPress={() => {
+              if (!batteryUnrestricted) {
+                requestUnrestrictedBattery().catch(() => {});
+              } else {
+                router.push("/battery-guide");
+              }
+            }}
+            style={styles.row}
+          >
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>{t.keepOpenClosed}</Text>
+              <Text style={styles.rowSub}>
+                {batteryUnrestricted ? t.unrestrictedOn : t.unrestrictedOff}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.rowMeta,
+                !batteryUnrestricted && { color: COLORS.warning },
+              ]}
+            >
+              {batteryUnrestricted ? "On" : t.allow}
+            </Text>
+          </Pressable>
+
+          <View style={styles.divider} />
+
+          <Pressable
+            onPress={() => router.push("/battery-guide")}
+            style={styles.row}
+          >
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>{t.oemAutostart}</Text>
+              <Text style={styles.rowSub}>
+                Xiaomi, Samsung, OnePlus, Oppo, Vivo, Realme
+              </Text>
+            </View>
+            <AppIcon
+              name="chevron-forward"
+              size={18}
+              color={COLORS.textMuted}
+            />
+          </Pressable>
+        </View>
+
+        {/* Reminders & Near-Task Alerts */}
+        <Text style={styles.sectionLabel}>{t.secReminders}</Text>
+        <View style={styles.group}>
+          <View style={styles.leadBlock}>
+            <Text style={styles.rowTitle}>{t.advanceAlert}</Text>
+            <Text style={styles.rowSub}>{t.advanceAlertSub}</Text>
+            <View style={styles.leadChips}>
+              {LEAD_OPTIONS.map((mins) => {
+                const selected = settings.reminderLeadMinutes === mins;
+                const label =
+                  mins === 0
+                    ? t.leadOff
+                    : mins === 60
+                    ? t.leadHour
+                    : t.leadMin(mins);
+                return (
+                  <Pressable
+                    key={mins}
+                    onPress={() => {
+                      updateSettings({ reminderLeadMinutes: mins }).catch(
+                        () => {}
+                      );
+                    }}
+                    style={[
+                      styles.leadChip,
+                      selected && styles.leadChipSelected,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.leadChipText,
+                        selected && styles.leadChipTextSelected,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.divider} />
+
+          <Pressable
+            onPress={() => {
+              openExactAlarmSettings().catch(() => {});
+            }}
+            style={styles.row}
+          >
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>Exact background alarms</Text>
+              <Text style={styles.rowSub}>
+                {exactAlarmsAllowed
+                  ? "Fires on time even when the app is closed"
+                  : "Allow exact alarms so Android doesn't delay closed-app reminders"}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.rowMeta,
+                exactAlarmsAllowed
+                  ? { color: COLORS.success }
+                  : { color: COLORS.warning },
+              ]}
+            >
+              {exactAlarmsAllowed ? "On" : t.allow}
+            </Text>
+          </Pressable>
+
+          <View style={styles.divider} />
+
+          <Pressable onPress={handleTestNotification} style={styles.row}>
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>{t.testNotification}</Text>
+              <Text style={styles.rowSub}>
+                Fires in 5s — close the app to verify background delivery
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.rowMeta,
+                testSent ? { color: COLORS.success } : { color: COLORS.accentText },
+              ]}
+            >
+              {testSent ? "5s…" : "Test"}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* App Display Language */}
+        <Text style={styles.sectionLabel}>{t.secAppLanguage}</Text>
+        <View style={styles.group}>
+          {uiLanguageOptions.map((opt, idx) => {
+            const selected = settings.uiLanguage === opt.code;
+            return (
+              <React.Fragment key={opt.code}>
+                {idx > 0 && <View style={styles.divider} />}
+                <Pressable
+                  onPress={() => {
+                    updateSettings({ uiLanguage: opt.code }).catch(() => {});
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={styles.row}
+                >
+                  <Text style={[styles.rowTitle, { flex: 1 }]}>
+                    {opt.label}
+                  </Text>
+                  {selected && (
+                    <AppIcon
+                      name="checkmark"
+                      size={19}
+                      color={COLORS.accent}
+                    />
+                  )}
+                </Pressable>
+              </React.Fragment>
+            );
+          })}
+        </View>
+
+        {/* Speech Language */}
+        <Text style={styles.sectionLabel}>{t.secVoiceLanguage}</Text>
+        <View style={styles.group}>
+          {VOICE_LANGUAGES.map((lang, idx) => {
+            const selected = settings.language === lang.code;
+            return (
+              <React.Fragment key={lang.code}>
+                {idx > 0 && <View style={styles.divider} />}
+                <Pressable
+                  onPress={() => {
+                    updateSettings({ language: lang.code }).catch(() => {});
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={styles.row}
+                >
+                  <View style={styles.rowTextCol}>
+                    <Text style={styles.rowTitle}>{lang.label}</Text>
+                    <Text style={styles.rowSub}>{lang.sub}</Text>
+                  </View>
+                  {selected && (
+                    <AppIcon
+                      name="checkmark"
+                      size={19}
+                      color={COLORS.accent}
+                    />
+                  )}
+                </Pressable>
+              </React.Fragment>
+            );
+          })}
+        </View>
+
+        {/* Diagnostics */}
+        <Text style={styles.sectionLabel}>{t.secDiagnostics}</Text>
+        <View style={styles.group}>
+          <MetricRow
+            label="Parser"
+            value={isMockMode ? "On-device rules" : "Gemini Cloud"}
+          />
+          <View style={styles.divider} />
+          <MetricRow
+            label="Created today"
+            value={String(stats.tasksCreatedToday)}
+          />
+          <View style={styles.divider} />
+          <MetricRow
+            label="Total created"
+            value={String(stats.totalTasksCreated)}
+          />
+          <View style={styles.divider} />
+          <MetricRow
+            label="Overlay opens"
+            value={String(stats.bubbleOpens)}
+          />
+          <View style={styles.divider} />
+          <MetricRow
+            label="Avg tap-to-save"
+            value={
+              stats.avgTapToSavedMs > 0
+                ? `${(stats.avgTapToSavedMs / 1000).toFixed(1)}s`
+                : "—"
+            }
+          />
+          <View style={styles.divider} />
+          <Pressable onPress={handleSendFeedback} style={styles.row}>
+            <Text style={styles.actionRowText}>{t.shareDiagnostics}</Text>
+            <AppIcon
+              name="share-outline"
+              size={18}
+              color={COLORS.textSecondary}
+            />
+          </Pressable>
+        </View>
+
+        {/* Disclosure */}
+        <Text style={styles.sectionLabel}>{t.secOverlayAbout}</Text>
+        <Text style={styles.footnote}>{OVERLAY_PLAY_REVIEW_EXPLANATION}</Text>
+
+        {/* Reset */}
+        <Pressable onPress={handleDeleteAllData} style={styles.dangerRow}>
+          <Text style={styles.dangerText}>{t.deleteAllData}</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function MetricRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.metricRow}>
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={styles.metricValue}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.md,
+    gap: SPACING.md,
+  },
+  backBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.surface,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  headerTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 26,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+  },
+  content: {
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: SPACING.xxl,
+  },
+  sectionLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    textTransform: "uppercase",
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.sm,
+    paddingLeft: 4,
+  },
+  group: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    overflow: "hidden",
+  },
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginLeft: SPACING.lg,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 58,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 14,
+    gap: SPACING.md,
+  },
+  rowTextCol: {
+    flex: 1,
+  },
+  rowTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  rowSub: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  rowMeta: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  leadBlock: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 16,
+  },
+  leadChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: SPACING.md,
+  },
+  leadChip: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    justifyContent: "center",
+  },
+  leadChipSelected: {
+    backgroundColor: COLORS.accent,
+  },
+  leadChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  leadChipTextSelected: {
+    color: COLORS.onAccent,
+    fontWeight: "700",
+  },
+  metricRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 48,
+    paddingHorizontal: SPACING.lg,
+  },
+  metricLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 14,
+  },
+  metricValue: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  actionRowText: {
+    flex: 1,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  footnote: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  dangerRow: {
+    marginTop: SPACING.xl,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.dangerSoft,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  dangerText: {
+    color: COLORS.danger,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+});

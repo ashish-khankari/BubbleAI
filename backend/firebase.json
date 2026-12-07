@@ -1,0 +1,20 @@
+{
+  "functions": [
+    {
+      "source": ".",
+      "codebase": "bubble-ai-backend",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        ".env",
+        ".env.*",
+        "tests"
+      ],
+      "predeploy": [
+        "npm run build"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+# Dependencies & local caches
+node_modules/
+.expo/
+.expo-shared/
+.gradle/
+build/
+
+# Ignore ONLY top-level generated native folders (keep modules/bubble-overlay/android!)
+/android/
+/ios/
+
+# Local env files & build outputs
+.env
+.env.*
+!.env.example
+*.apk
+*.aab
+*.keystore
+*.jks
+*.log

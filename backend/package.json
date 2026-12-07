@@ -1,0 +1,27 @@
+{
+  "name": "bubble-ai-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-agnostic voice-to-task AI backend for Bubble AI (Firebase Cloud Functions + Cloudflare Workers compatible)",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "tsx src/devServer.ts",
+    "test": "node --test --import tsx tests/backend.test.ts",
+    "deploy": "npm run build && firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.3.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

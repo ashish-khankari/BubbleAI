@@ -1,0 +1,675 @@
+import React, { useMemo, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { AppIcon } from "../../src/components/AppIcon";
+import { useApp } from "../../src/context/AppContext";
+import { COLORS, RADII, SPACING } from "../../src/constants/theme";
+import {
+  formatCountdownLabel,
+  formatIsoWithOffset,
+  getWallClockParts,
+  makeWallClockDate,
+} from "../../src/domain/dateParser";
+import { TaskRow } from "../../src/components/TaskRow";
+import { TaskEditorModal } from "../../src/components/TaskEditorModal";
+
+function dayKey(year: number, month: number, day: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatClockShort(iso: string | null, timezone: string): string {
+  if (!iso) return "Any";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Any";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: timezone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(d);
+  } catch {
+    return "";
+  }
+}
+
+export default function ScheduleScreen() {
+  const {
+    tasks,
+    clockTick,
+    settings,
+    uiLocale,
+    t,
+    openTaskEditor,
+    createManualTask,
+    toggleTaskComplete,
+    snoozeTask,
+    deleteTaskWithUndo,
+    saveTaskEdits,
+  } = useApp();
+
+  const nowParts = useMemo(
+    () => getWallClockParts(new Date(clockTick), settings.timezone),
+    [clockTick, settings.timezone]
+  );
+
+  const [viewYear, setViewYear] = useState(nowParts.year);
+  const [viewMonth, setViewMonth] = useState(nowParts.month);
+  const [selectedDay, setSelectedDay] = useState(
+    dayKey(nowParts.year, nowParts.month, nowParts.day)
+  );
+  const [creatingForSelected, setCreatingForSelected] = useState(false);
+
+  const todayStr = dayKey(nowParts.year, nowParts.month, nowParts.day);
+
+  const tasksByDay = useMemo(() => {
+    const map = new Map<string, typeof tasks>();
+    for (const item of tasks) {
+      if (!item.due) continue;
+      const d = new Date(item.due);
+      if (Number.isNaN(d.getTime())) continue;
+      const p = getWallClockParts(d, settings.timezone);
+      const key = dayKey(p.year, p.month, p.day);
+      const list = map.get(key) ?? [];
+      list.push(item);
+      map.set(key, list);
+    }
+    return map;
+  }, [tasks, settings.timezone]);
+
+  const selectedTasks = useMemo(
+    () =>
+      (tasksByDay.get(selectedDay) ?? []).sort(
+        (a, b) => Date.parse(a.due ?? "") - Date.parse(b.due ?? "")
+      ),
+    [tasksByDay, selectedDay]
+  );
+
+  const next24hTasks = useMemo(() => {
+    const horizon = clockTick + 24 * 60 * 60 * 1000;
+    return tasks
+      .filter((item) => {
+        if (item.status === "completed" || !item.due) return false;
+        const ms = Date.parse(item.due);
+        return !Number.isNaN(ms) && ms >= clockTick && ms <= horizon;
+      })
+      .sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!));
+  }, [tasks, clockTick]);
+
+  const monthHeading = useMemo(() => {
+    const loc =
+      uiLocale === "hi" ? "hi-IN" : uiLocale === "mr" ? "mr-IN" : "en-IN";
+    try {
+      return new Intl.DateTimeFormat(loc, {
+        month: "long",
+        year: "numeric",
+      }).format(new Date(Date.UTC(viewYear, viewMonth, 15)));
+    } catch {
+      return `${viewMonth + 1}/${viewYear}`;
+    }
+  }, [viewYear, viewMonth, uiLocale]);
+
+  const weekdayLabels =
+    uiLocale === "hi" || uiLocale === "mr"
+      ? ["र", "सो", "मं", "बु", "गु", "शु", "श"]
+      : ["S", "M", "T", "W", "T", "F", "S"];
+
+  const calendarCells = useMemo(() => {
+    const firstDow = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
+    const daysInMonth = new Date(
+      Date.UTC(viewYear, viewMonth + 1, 0)
+    ).getUTCDate();
+    const cells: Array<{ key: string; day: number | null }> = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push({ key: `blank-${i}`, day: null });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ key: dayKey(viewYear, viewMonth, d), day: d });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({ key: `tail-${cells.length}`, day: null });
+    }
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
+    setViewYear(next.getUTCFullYear());
+    setViewMonth(next.getUTCMonth());
+  };
+
+  const selectedDueDefaultIso = useMemo(() => {
+    const [y, m, d] = selectedDay.split("-").map(Number);
+    if (!y || !m || !d) return null;
+    const dt = makeWallClockDate(y, m - 1, d, 9, 0, settings.timezone);
+    return formatIsoWithOffset(dt, settings.timezone);
+  }, [selectedDay, settings.timezone]);
+
+  const selectedDateHeading = useMemo(() => {
+    const [y, m, d] = selectedDay.split("-").map(Number);
+    if (!y || !m || !d) return selectedDay;
+    const loc =
+      uiLocale === "hi" ? "hi-IN" : uiLocale === "mr" ? "mr-IN" : "en-IN";
+    try {
+      return new Intl.DateTimeFormat(loc, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+    } catch {
+      return selectedDay;
+    }
+  }, [selectedDay, uiLocale]);
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.kicker}>{monthHeading.toUpperCase()}</Text>
+          <Text style={styles.screenTitle}>{t.scheduleTitle}</Text>
+        </View>
+        <Pressable
+          onPress={() => {
+            setViewYear(nowParts.year);
+            setViewMonth(nowParts.month);
+            setSelectedDay(todayStr);
+          }}
+          style={({ pressed }) => [
+            styles.todayBtn,
+            pressed && { opacity: 0.72 },
+          ]}
+        >
+          <Text style={styles.todayBtnText}>{t.filterToday}</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Expressive Monthly Calendar Bento Card */}
+        <View style={styles.calendarCard}>
+          <View style={styles.monthNav}>
+            <Pressable
+              onPress={() => shiftMonth(-1)}
+              style={styles.navArrow}
+              accessibilityLabel="Previous month"
+            >
+              <AppIcon
+                name="chevron-back"
+                size={18}
+                color={COLORS.textPrimary}
+              />
+            </Pressable>
+            <Text style={styles.monthLabel}>{monthHeading}</Text>
+            <Pressable
+              onPress={() => shiftMonth(1)}
+              style={styles.navArrow}
+              accessibilityLabel="Next month"
+            >
+              <AppIcon
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textPrimary}
+              />
+            </Pressable>
+          </View>
+
+          <View style={styles.weekRow}>
+            {weekdayLabels.map((w, idx) => (
+              <Text key={idx} style={styles.weekCell}>
+                {w}
+              </Text>
+            ))}
+          </View>
+
+          <View style={styles.grid}>
+            {calendarCells.map((cell) => {
+              if (cell.day === null) {
+                return <View key={cell.key} style={styles.dayCell} />;
+              }
+              const dayTasks = tasksByDay.get(cell.key) ?? [];
+              const openCount = dayTasks.filter(
+                (i) => i.status !== "completed"
+              ).length;
+              const isSelected = cell.key === selectedDay;
+              const isToday = cell.key === todayStr;
+
+              return (
+                <Pressable
+                  key={cell.key}
+                  onPress={() => setSelectedDay(cell.key)}
+                  style={styles.dayCell}
+                >
+                  <View
+                    style={[
+                      styles.dayCircle,
+                      isToday && !isSelected && styles.dayToday,
+                      isSelected && styles.daySelected,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dayText,
+                        isToday && !isSelected && styles.dayTextToday,
+                        isSelected && styles.dayTextSelected,
+                      ]}
+                    >
+                      {cell.day}
+                    </Text>
+                  </View>
+                  <View style={styles.dotsRow}>
+                    {openCount > 0 ? (
+                      Array.from({ length: Math.min(openCount, 3) }).map(
+                        (_, i) => (
+                          <View
+                            key={i}
+                            style={[
+                              styles.dot,
+                              isSelected && styles.dotOnSelected,
+                            ]}
+                          />
+                        )
+                      )
+                    ) : dayTasks.length > 0 ? (
+                      <View style={styles.dotDone} />
+                    ) : (
+                      <View style={styles.dotSpacer} />
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Visual Day Timeline for Selected Date */}
+        <View style={styles.dayHeaderRow}>
+          <Text style={styles.sectionHeading}>{selectedDateHeading}</Text>
+          <Pressable
+            onPress={() => setCreatingForSelected(true)}
+            style={({ pressed }) => [
+              styles.addForDayBtn,
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <AppIcon name="add" size={15} color={COLORS.onAccent} />
+            <Text style={styles.addForDayText}>{t.addTask}</Text>
+          </Pressable>
+        </View>
+
+        {selectedTasks.length === 0 ? (
+          <View style={styles.emptyDayCard}>
+            <Text style={styles.emptyDayText}>{t.nothingOnDate}</Text>
+          </View>
+        ) : (
+          <View style={styles.timelineWrap}>
+            {selectedTasks.map((item, idx) => {
+              const isLast = idx === selectedTasks.length - 1;
+              const isDone = item.status === "completed";
+              return (
+                <View key={item.id} style={styles.timelineRow}>
+                  {/* Left Time Spine */}
+                  <View style={styles.spineCol}>
+                    <Text style={styles.spineTime} numberOfLines={1}>
+                      {formatClockShort(item.due, settings.timezone)}
+                    </Text>
+                    <View
+                      style={[
+                        styles.spineDot,
+                        isDone && styles.spineDotDone,
+                        item.isStale && !isDone && styles.spineDotStale,
+                      ]}
+                    />
+                    {!isLast && <View style={styles.spineLine} />}
+                  </View>
+
+                  <View style={styles.timelineCardSlot}>
+                    <TaskRow
+                      task={item}
+                      timezone={settings.timezone}
+                      onToggleComplete={(taskItem) => {
+                        toggleTaskComplete(taskItem).catch(() => {});
+                      }}
+                      onPressEdit={(taskItem) => openTaskEditor(taskItem)}
+                      onConfirmDelete={(taskItem) => {
+                        deleteTaskWithUndo(taskItem).catch(() => {});
+                      }}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {/* Next 24 hours countdown strip */}
+        {next24hTasks.length > 0 && (
+          <View style={styles.soonSection}>
+            <Text style={styles.sectionHeading}>{t.comingUpSoon}</Text>
+            <View style={styles.soonList}>
+              {next24hTasks.map((item) => {
+                const cd = formatCountdownLabel(
+                  item.due,
+                  new Date(clockTick),
+                  uiLocale
+                );
+                return (
+                  <View key={item.id} style={styles.soonCard}>
+                    <Pressable
+                      onPress={() => openTaskEditor(item)}
+                      style={{ flex: 1 }}
+                    >
+                      <View style={styles.soonBadge}>
+                        <Text style={styles.soonCountdown}>
+                          {cd ?? t.dueNow}
+                        </Text>
+                      </View>
+                      <Text style={styles.soonTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        snoozeTask(item.id, 15).catch(() => {});
+                      }}
+                      style={styles.miniBtn}
+                    >
+                      <Text style={styles.miniBtnText}>{t.snooze15m}</Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      <TaskEditorModal
+        task={null}
+        creating={creatingForSelected}
+        initialDueIso={selectedDueDefaultIso}
+        timezone={settings.timezone}
+        onClose={() => setCreatingForSelected(false)}
+        onCreate={async (input) => {
+          await createManualTask(input);
+        }}
+        onSave={saveTaskEdits}
+        onDelete={deleteTaskWithUndo}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.md,
+  },
+  kicker: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    marginBottom: 2,
+  },
+  screenTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 34,
+    fontWeight: "700",
+    letterSpacing: -0.9,
+  },
+  todayBtn: {
+    paddingHorizontal: 16,
+    height: 38,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    justifyContent: "center",
+  },
+  todayBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  content: {
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: 132,
+  },
+  calendarCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xxl,
+    padding: SPACING.lg,
+    marginBottom: SPACING.xl,
+  },
+  monthNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: SPACING.md,
+  },
+  navArrow: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monthLabel: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  weekRow: {
+    flexDirection: "row",
+    marginBottom: 8,
+  },
+  weekCell: {
+    flex: 1,
+    textAlign: "center",
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+  },
+  dayCell: {
+    width: "14.2857%",
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  dayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayToday: {
+    backgroundColor: COLORS.accentContainer,
+  },
+  daySelected: {
+    backgroundColor: COLORS.accent,
+  },
+  dayText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  dayTextToday: {
+    color: COLORS.accentText,
+    fontWeight: "700",
+  },
+  dayTextSelected: {
+    color: COLORS.onAccent,
+    fontWeight: "700",
+  },
+  dotsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginTop: 3,
+    height: 5,
+  },
+  dot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.accent,
+  },
+  dotOnSelected: {
+    backgroundColor: COLORS.textPrimary,
+  },
+  dotDone: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.success,
+  },
+  dotSpacer: {
+    width: 4,
+    height: 4,
+  },
+  dayHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: SPACING.md,
+  },
+  sectionHeading: {
+    color: COLORS.textPrimary,
+    fontSize: 18,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  addForDayBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.accent,
+  },
+  addForDayText: {
+    color: COLORS.onAccent,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  emptyDayCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    padding: SPACING.xl,
+    alignItems: "center",
+    marginBottom: SPACING.lg,
+  },
+  emptyDayText: {
+    color: COLORS.textMuted,
+    fontSize: 14,
+  },
+  timelineWrap: {
+    marginBottom: SPACING.md,
+  },
+  timelineRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
+  spineCol: {
+    width: 62,
+    alignItems: "center",
+    paddingTop: 14,
+    marginRight: 8,
+  },
+  spineTime: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  spineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: COLORS.accent,
+  },
+  spineDotDone: {
+    backgroundColor: COLORS.success,
+  },
+  spineDotStale: {
+    backgroundColor: COLORS.warning,
+  },
+  spineLine: {
+    width: 2,
+    flex: 1,
+    backgroundColor: COLORS.surfaceElevated,
+    marginTop: 4,
+    marginBottom: 2,
+    borderRadius: 1,
+  },
+  timelineCardSlot: {
+    flex: 1,
+  },
+  soonSection: {
+    marginTop: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  soonList: {
+    gap: 10,
+  },
+  soonCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 14,
+  },
+  soonBadge: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.accentContainer,
+    marginBottom: 5,
+  },
+  soonCountdown: {
+    color: COLORS.accentText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  soonTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  miniBtn: {
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    justifyContent: "center",
+  },
+  miniBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+});
