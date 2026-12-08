@@ -33,7 +33,8 @@ jobs:
       - name: Prepare Pages content
         run: |
           mkdir -p _site
-          cp privacypolicy.html _site/privacypolicy.html
+          cp terms-conditions.html _site/terms-conditions.html
+          cp privacy-policy.html _site/privacy-policy.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
