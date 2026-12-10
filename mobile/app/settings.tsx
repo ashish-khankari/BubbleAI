@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   Share,
@@ -13,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppIcon } from "../src/components/AppIcon";
 import * as Device from "expo-device";
+import { BubbleOverlay, isBubbleOverlayAvailable } from "bubble-overlay";
 import { useApp } from "../src/context/AppContext";
 import type { LanguageMode, UiLanguage } from "../src/types";
 import {
@@ -149,14 +151,14 @@ export default function SettingsScreen() {
                 {bubbleRunning
                   ? t.showOverAppsOn
                   : permissions.overlay
-                  ? t.showOverAppsOff
-                  : t.showOverAppsNoPerm}
+                    ? t.showOverAppsOff
+                    : t.showOverAppsNoPerm}
               </Text>
             </View>
             <Switch
               value={bubbleRunning}
               onValueChange={(next) => {
-                setBubbleEnabled(next).catch(() => {});
+                setBubbleEnabled(next).catch(() => { });
               }}
               trackColor={{ false: COLORS.surfaceElevated, true: COLORS.accent }}
               thumbColor={COLORS.textPrimary}
@@ -164,12 +166,36 @@ export default function SettingsScreen() {
             />
           </View>
 
+          {!permissions.overlay && isBubbleOverlayAvailable && (
+            <>
+              <View style={styles.divider} />
+              <Pressable
+                onPress={() => {
+                  BubbleOverlay.openAppSettings().catch(() => { });
+                }}
+                style={styles.row}
+              >
+                <View style={styles.rowTextCol}>
+                  <Text style={styles.rowTitle}>
+                    Overlay blocked? Unlock restricted settings
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    Open App Info → tap ⋮ (top-right) → Allow restricted settings
+                  </Text>
+                </View>
+                <Text style={[styles.rowMeta, { color: COLORS.warning }]}>
+                  Open
+                </Text>
+              </Pressable>
+            </>
+          )}
+
           <View style={styles.divider} />
 
           <Pressable
             onPress={() => {
               if (!batteryUnrestricted) {
-                requestUnrestrictedBattery().catch(() => {});
+                requestUnrestrictedBattery().catch(() => { });
               } else {
                 router.push("/battery-guide");
               }
@@ -225,14 +251,14 @@ export default function SettingsScreen() {
                   mins === 0
                     ? t.leadOff
                     : mins === 60
-                    ? t.leadHour
-                    : t.leadMin(mins);
+                      ? t.leadHour
+                      : t.leadMin(mins);
                 return (
                   <Pressable
                     key={mins}
                     onPress={() => {
                       updateSettings({ reminderLeadMinutes: mins }).catch(
-                        () => {}
+                        () => { }
                       );
                     }}
                     style={[
@@ -258,7 +284,7 @@ export default function SettingsScreen() {
 
           <Pressable
             onPress={() => {
-              openExactAlarmSettings().catch(() => {});
+              openExactAlarmSettings().catch(() => { });
             }}
             style={styles.row}
           >
@@ -312,7 +338,7 @@ export default function SettingsScreen() {
                 {idx > 0 && <View style={styles.divider} />}
                 <Pressable
                   onPress={() => {
-                    updateSettings({ uiLanguage: opt.code }).catch(() => {});
+                    updateSettings({ uiLanguage: opt.code }).catch(() => { });
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
@@ -344,7 +370,7 @@ export default function SettingsScreen() {
                 {idx > 0 && <View style={styles.divider} />}
                 <Pressable
                   onPress={() => {
-                    updateSettings({ language: lang.code }).catch(() => {});
+                    updateSettings({ language: lang.code }).catch(() => { });
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
@@ -409,9 +435,43 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        {/* Disclosure */}
+        {/* Disclosure & Legal */}
         <Text style={styles.sectionLabel}>{t.secOverlayAbout}</Text>
         <Text style={styles.footnote}>{OVERLAY_PLAY_REVIEW_EXPLANATION}</Text>
+
+        <View style={[styles.group, { marginTop: SPACING.md }]}>
+          <Pressable
+            onPress={() => {
+              Linking.openURL(
+                "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/privacy"
+              ).catch(() => { });
+            }}
+            style={styles.row}
+          >
+            <Text style={styles.actionRowText}>Privacy Policy</Text>
+            <AppIcon
+              name="chevron-forward"
+              size={18}
+              color={COLORS.textMuted}
+            />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable
+            onPress={() => {
+              Linking.openURL(
+                "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/terms"
+              ).catch(() => { });
+            }}
+            style={styles.row}
+          >
+            <Text style={styles.actionRowText}>Terms &amp; Conditions</Text>
+            <AppIcon
+              name="chevron-forward"
+              size={18}
+              color={COLORS.textMuted}
+            />
+          </Pressable>
+        </View>
 
         {/* Reset */}
         <Pressable onPress={handleDeleteAllData} style={styles.dangerRow}>

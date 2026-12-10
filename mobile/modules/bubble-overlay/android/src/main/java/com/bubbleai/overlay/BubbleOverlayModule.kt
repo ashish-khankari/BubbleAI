@@ -165,13 +165,30 @@ class BubbleOverlayModule : Module() {
     }
 
     AsyncFunction("openOverlayPermissionSettings") {
-      val intent = Intent(
-        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-        Uri.parse("package:${reactContext.packageName}")
-      ).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+      try {
+        val intent = Intent(
+          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+          Uri.parse("package:${reactContext.packageName}")
+        ).apply {
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        reactContext.startActivity(intent)
+      } catch (_: Exception) {
+        try {
+          val fallback = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+          }
+          reactContext.startActivity(fallback)
+        } catch (_: Exception) {
+          val appInfo = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${reactContext.packageName}")
+          ).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+          }
+          reactContext.startActivity(appInfo)
+        }
       }
-      reactContext.startActivity(intent)
     }
 
     AsyncFunction("hasMicrophonePermission") {

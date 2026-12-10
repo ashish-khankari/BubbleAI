@@ -15,17 +15,34 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/parseVoice"
       }
     },
     "tester-apk": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/parseVoice"
       }
     },
     "play-internal": {
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/parseVoice"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/parseVoice"
       }
     }
   }

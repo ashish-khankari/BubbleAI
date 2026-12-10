@@ -1,6 +1,7 @@
 import { createConfigurableVerifier } from "./appCheck.js";
 import { createGeminiClient } from "./geminiClient.js";
 import { createCoreHandler } from "./handler.js";
+import { renderPrivacyPolicyHtml, renderTermsHtml } from "./legalPages.js";
 import { InMemoryRateLimitStore } from "./rateLimiter.js";
 
 /**
@@ -12,12 +13,60 @@ export interface WorkerEnv {
   GEMINI_MODEL?: string;
   ALLOWED_ORIGINS?: string;
   ALLOW_UNVERIFIED_DEV?: string;
+  SUPPORT_EMAIL?: string;
 }
 
 const workerRateLimiter = new InMemoryRateLimitStore();
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (request.method === "GET" && (path === "/" || path === "/health")) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          service: "bubble-ai-backend",
+          model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+          legal: {
+            privacy: `${url.origin}/privacy`,
+            terms: `${url.origin}/terms`,
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+
+    if (
+      request.method === "GET" &&
+      (path === "/privacy" || path === "/privacy-policy")
+    ) {
+      return new Response(renderPrivacyPolicyHtml(env.SUPPORT_EMAIL), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
+    if (
+      request.method === "GET" &&
+      (path === "/terms" || path === "/terms-and-conditions")
+    ) {
+      return new Response(renderTermsHtml(env.SUPPORT_EMAIL), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
     if (!env.GEMINI_API_KEY) {
       return new Response(JSON.stringify({ error: "server_misconfigured" }), {
         status: 500,

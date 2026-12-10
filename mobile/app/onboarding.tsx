@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AppState,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +23,11 @@ import {
   SPACING,
 } from "../src/constants/theme";
 
+const PRIVACY_POLICY_URL =
+  "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/privacy";
+const TERMS_URL =
+  "https://bubble-ai-backend.bubbleaiworkersdev.workers.dev/terms";
+
 export default function OnboardingScreen() {
   const router = useRouter();
   const {
@@ -36,6 +42,7 @@ export default function OnboardingScreen() {
 
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [finishing, setFinishing] = useState(false);
+  const [overlayAttempted, setOverlayAttempted] = useState(false);
 
   useEffect(() => {
     refreshPermissions().catch(() => {});
@@ -48,8 +55,15 @@ export default function OnboardingScreen() {
   }, [refreshPermissions]);
 
   const handleGrantOverlay = async () => {
+    setOverlayAttempted(true);
     if (isBubbleOverlayAvailable) {
       await BubbleOverlay.openOverlayPermissionSettings();
+    }
+  };
+
+  const handleOpenAppInfo = async () => {
+    if (isBubbleOverlayAvailable) {
+      await BubbleOverlay.openAppSettings();
     }
   };
 
@@ -166,6 +180,24 @@ export default function OnboardingScreen() {
                 actionLabel="Allow"
                 onPress={handleGrantOverlay}
               />
+              {!permissions.overlay && overlayAttempted && (
+                <View style={styles.restrictedHint}>
+                  <Text style={styles.restrictedHintText}>
+                    Toggle blocked ("Restricted setting") on Android 14/15? Open
+                    App Info → tap ⋮ (top-right) → Allow restricted settings,
+                    then return here.
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      handleOpenAppInfo().catch(() => {});
+                    }}
+                    accessibilityRole="button"
+                    style={styles.restrictedBtn}
+                  >
+                    <Text style={styles.restrictedBtnText}>Open App Info</Text>
+                  </Pressable>
+                </View>
+              )}
               <View style={styles.divider} />
               <PermissionRow
                 title="Microphone"
@@ -218,6 +250,42 @@ export default function OnboardingScreen() {
                 title="One-tap wipe"
                 text="Delete every task, reminder, and preference anytime from Settings."
               />
+            </View>
+
+            <View style={styles.legalCard}>
+              <Text style={styles.legalNotice}>
+                By continuing, you agree to our Privacy Policy and Terms &amp; Conditions.
+              </Text>
+              <View style={styles.legalLinksRow}>
+                <Pressable
+                  onPress={() => {
+                    Linking.openURL(PRIVACY_POLICY_URL).catch(() => {});
+                  }}
+                  accessibilityRole="link"
+                  style={styles.legalLinkBtn}
+                >
+                  <Text style={styles.legalLinkText}>Privacy Policy</Text>
+                  <AppIcon
+                    name="chevron-forward"
+                    size={14}
+                    color={COLORS.accentText}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    Linking.openURL(TERMS_URL).catch(() => {});
+                  }}
+                  accessibilityRole="link"
+                  style={styles.legalLinkBtn}
+                >
+                  <Text style={styles.legalLinkText}>Terms &amp; Conditions</Text>
+                  <AppIcon
+                    name="chevron-forward"
+                    size={14}
+                    color={COLORS.accentText}
+                  />
+                </Pressable>
+              </View>
             </View>
           </View>
         )}
@@ -450,8 +518,64 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "500",
   },
+  restrictedHint: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.warningContainer,
+    gap: SPACING.sm,
+  },
+  restrictedHintText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  restrictedBtn: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  restrictedBtnText: {
+    color: COLORS.warning,
+    fontSize: 12,
+    fontWeight: "600",
+  },
   infoRow: {
     padding: SPACING.lg,
+  },
+  legalCard: {
+    marginTop: SPACING.lg,
+    padding: SPACING.md,
+    borderRadius: RADII.lg,
+    backgroundColor: COLORS.surface,
+    gap: SPACING.sm,
+  },
+  legalNotice: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  legalLinksRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  legalLinkBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.accentSoft,
+  },
+  legalLinkText: {
+    color: COLORS.accentText,
+    fontSize: 13,
+    fontWeight: "600",
   },
   footer: {
     flexDirection: "row",

@@ -1,0 +1,7 @@
+name = "bubble-ai-backend"
+main = "src/worker.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+ALLOW_UNVERIFIED_DEV = "true"

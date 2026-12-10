@@ -1,0 +1,280 @@
+/**
+ * Public Privacy Policy and Terms & Conditions HTML pages served directly by
+ * the Bubble AI Cloudflare Worker at `/privacy` and `/terms`.
+ *
+ * Ready for Google Play Console ("Privacy Policy URL") and in-app Settings links.
+ */
+
+const EFFECTIVE_DATE = "December 8, 2026";
+const DEVELOPER_NAME = "Ashish Khankari";
+const APP_NAME = "Bubble AI";
+const PACKAGE_ID = "com.bubbleai.app";
+
+function renderShell(title: string, subtitle: string, bodyHtml: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${title} — ${APP_NAME}</title>
+  <style>
+    :root {
+      --bg: #0e0d0c;
+      --surface: #1b1917;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f5f2ed;
+      --muted: #b4a99e;
+      --accent: #ff6440;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 18px 64px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(255, 100, 64, 0.16);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 32px;
+      line-height: 1.2;
+      letter-spacing: -0.6px;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 28px;
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      color: var(--text);
+      letter-spacing: -0.2px;
+    }
+    p, li {
+      color: #e6dfd7;
+      font-size: 15px;
+    }
+    ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+    li { margin-bottom: 6px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      background: rgba(255, 255, 255, 0.07);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    footer {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="badge">${APP_NAME}</div>
+    <h1>${title}</h1>
+    <div class="meta">${subtitle} · Effective Date: ${EFFECTIVE_DATE}</div>
+    ${bodyHtml}
+    <footer>
+      <span>&copy; ${new Date().getUTCFullYear()} ${DEVELOPER_NAME} (${APP_NAME})</span>
+      <span>
+        <a href="/privacy">Privacy Policy</a> &middot;
+        <a href="/terms">Terms &amp; Conditions</a>
+      </span>
+    </footer>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderPrivacyPolicyHtml(supportEmail?: string): string {
+  const contactLine = supportEmail
+    ? `Email us at <a href="mailto:${supportEmail}">${supportEmail}</a>.`
+    : `Contact the developer (${DEVELOPER_NAME}) via the Developer Contact email listed on the ${APP_NAME} Google Play Store page.`;
+
+  return renderShell(
+    "Privacy Policy",
+    `Android Application (${PACKAGE_ID})`,
+    `
+    <section>
+      <h2>1. Overview</h2>
+      <p>
+        ${APP_NAME} is a privacy-first voice-to-task Android app developed by ${DEVELOPER_NAME}.
+        We built ${APP_NAME} so your tasks stay on your own device without requiring an account,
+        cloud database, or tracking profile.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Data Stored Locally on Your Device</h2>
+      <ul>
+        <li><strong>Tasks &amp; App Preferences:</strong> Your task titles, due dates, priorities, categories, recurrence schedules, notes, and settings are stored strictly locally on your device in an on-device SQLite database.</li>
+        <li><strong>No User Accounts:</strong> ${APP_NAME} does not require sign-up, login, email, phone number, or personal profile information.</li>
+        <li><strong>Voice Audio Never Uploaded:</strong> Speech-to-text conversion is performed by Android's built-in SpeechRecognizer service. ${APP_NAME} never records, saves, or uploads raw audio files to our servers.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Transient AI Processing (Online Mode)</h2>
+      <p>
+        When your device is connected to the internet and you speak a task command, ${APP_NAME} sends a minimal JSON request over encrypted HTTPS (TLS) to our stateless backend proxy hosted on Cloudflare Workers, which forwards it to the Google Gemini API strictly to convert your spoken text into structured task fields (title, due time, category, priority, recurrence, or action target).
+      </p>
+      <ul>
+        <li><strong>What is sent transiently:</strong> The recognized text transcript (max 300 characters), current local date/time &amp; timezone, selected language mode, a random anonymous app-installation ID (used solely for abuse/rate limiting), and up to 50 open task titles/due times/statuses so voice commands can update or reschedule existing tasks.</li>
+        <li><strong>Zero Server Storage &amp; Zero Transcript Logging:</strong> Our backend is completely stateless. We do <strong>not</strong> store your tasks, transcripts, notes, or personal data in any database or log file. Requests are discarded immediately after returning the parsed JSON response.</li>
+        <li><strong>Offline Fallback:</strong> If you are offline or unreachable, ${APP_NAME} processes commands 100% locally on your device using built-in rules.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. Android Permissions &amp; Why We Ask for Them</h2>
+      <ul>
+        <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Used only when you actively tap the in-app mic or floating bubble to dictate a task. ${APP_NAME} never listens passively in the background.</li>
+        <li><strong>Display Over Other Apps (<code>SYSTEM_ALERT_WINDOW</code>):</strong> Optional permission enabled by you to show the floating quick-capture voice button over other apps. You can turn it off anytime in Settings or from its persistent notification.</li>
+        <li><strong>Notifications &amp; Exact Alarms (<code>POST_NOTIFICATIONS</code>, <code>SCHEDULE_EXACT_ALARM</code>):</strong> Used strictly to deliver your scheduled task reminders on time.</li>
+        <li><strong>Foreground Service &amp; Battery Optimization Exemption:</strong> Keeps the user-enabled floating voice button and scheduled reminders reliable on Android devices, always accompanied by a visible system notification.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Third-Party Services</h2>
+      <p>
+        ${APP_NAME} does not display third-party advertisements, does not sell personal data, and does not use cross-app advertising trackers. Limited technical infrastructure providers involved in delivering app functionality include:
+      </p>
+      <ul>
+        <li><strong>Cloudflare Workers (Cloudflare, Inc.):</strong> Stateless HTTPS API routing and rate limiting.</li>
+        <li><strong>Google Gemini API (Google LLC):</strong> Transient natural-language parsing of task text into structured JSON.</li>
+        <li><strong>Android System SpeechRecognizer &amp; Google Play Services:</strong> On-device/system voice recognition and Play Store app distribution (and Google Play Billing if you choose to purchase optional Pro features).</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>6. Data Retention &amp; Deletion</h2>
+      <p>
+        Because we do not store your tasks or transcripts on our servers, you have complete control over your data at all times:
+      </p>
+      <ul>
+        <li>Delete any individual task directly inside ${APP_NAME}.</li>
+        <li>Permanently erase all tasks, metrics, reminders, and settings in one tap via <strong>Settings &rarr; Delete all my data</strong>.</li>
+        <li>Uninstalling ${APP_NAME} also removes all locally stored app data from your device.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>7. Children's Privacy</h2>
+      <p>
+        ${APP_NAME} is not directed to children under the age of 13 and does not knowingly collect personal information from children.
+      </p>
+    </section>
+
+    <section>
+      <h2>8. Changes &amp; Contact</h2>
+      <p>
+        We may update this Privacy Policy from time to time to reflect app improvements or legal requirements. Updates take effect when posted on this page with a revised Effective Date.
+      </p>
+      <p><strong>Questions or Privacy Requests:</strong> ${contactLine}</p>
+    </section>
+    `
+  );
+}
+
+export function renderTermsHtml(supportEmail?: string): string {
+  const contactLine = supportEmail
+    ? `Email us at <a href="mailto:${supportEmail}">${supportEmail}</a>.`
+    : `Contact the developer (${DEVELOPER_NAME}) via the Developer Contact email listed on the ${APP_NAME} Google Play Store page.`;
+
+  return renderShell(
+    "Terms & Conditions",
+    `Android Application (${PACKAGE_ID})`,
+    `
+    <section>
+      <h2>1. Acceptance of Terms</h2>
+      <p>
+        By downloading, installing, or using ${APP_NAME} ("the App"), you agree to these Terms &amp; Conditions and our <a href="/privacy">Privacy Policy</a>. If you do not agree, please do not use the App.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Intended Use &amp; Fair-Use Guardrails</h2>
+      <ul>
+        <li>${APP_NAME} is a personal voice-to-task productivity tool designed solely to create, update, reschedule, and organize your tasks and reminders.</li>
+        <li>You agree not to misuse the AI parsing endpoint for general chat, automated scraping, code generation, prompt injection, abusive content, or harmful/illegal queries. Automated guardrails reject non-task or unsafe requests.</li>
+        <li>To keep the service fast and available for everyone, reasonable fair-use rate limits (such as hourly and daily AI parsing caps per device) apply. When limits or network issues occur, the App falls back to on-device parsing.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. AI Parsing &amp; Reminder Reliability</h2>
+      <ul>
+        <li>Voice recognition and AI date/time parsing are provided to assist your workflow, but may occasionally mishear words or dates. Please review parsed tasks and reminder times using the confirmation card or editor.</li>
+        <li>Timely delivery of notifications and alarms depends on Android system permissions, device OEM battery settings, and Do Not Disturb preferences.</li>
+        <li><strong>Not for Critical Alerts:</strong> Do not rely solely on ${APP_NAME} for medical dosing, emergency alerts, legal deadlines, or safety-critical reminders.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. Optional Paid Features &amp; Subscriptions</h2>
+      <p>
+        If optional paid features or subscriptions ("Bubble AI Pro") are offered in the future, all purchases, renewals, trials, cancellations, and refunds are processed and managed exclusively through <strong>Google Play Billing</strong> in accordance with Google Play's Terms of Service and refund policies. You may cancel or manage subscriptions anytime in Google Play &rarr; Payments &amp; subscriptions.
+      </p>
+    </section>
+
+    <section>
+      <h2>5. Intellectual Property</h2>
+      <p>
+        The App, its design, code, branding, and visual assets belong to ${DEVELOPER_NAME}. You retain full ownership of all task titles, notes, and content you create on your device.
+      </p>
+    </section>
+
+    <section>
+      <h2>6. Disclaimer &amp; Limitation of Liability</h2>
+      <p>
+        ${APP_NAME} is provided on an <strong>"AS IS"</strong> and <strong>"AS AVAILABLE"</strong> basis without warranties of any kind, express or implied. To the fullest extent permitted by applicable law, ${DEVELOPER_NAME} shall not be liable for any indirect, incidental, special, or consequential damages, including missed reminders, data loss caused by device reset/uninstallation, or temporary AI service interruptions.
+      </p>
+    </section>
+
+    <section>
+      <h2>7. Changes, Governing Law &amp; Contact</h2>
+      <p>
+        We may modify these Terms or discontinue features at any time by updating this page. Continued use of the App after changes constitutes acceptance of the updated Terms. These Terms are governed by the laws of India, without regard to conflict-of-law principles.
+      </p>
+      <p><strong>Contact:</strong> ${contactLine}</p>
+    </section>
+    `
+  );
+}

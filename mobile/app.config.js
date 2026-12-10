@@ -1,18 +1,20 @@
-import type { ExpoConfig, ConfigContext } from "expo/config";
-
 /**
  * Dynamic Expo configuration for Bubble AI (Android-only MVP).
  *
  * SECURITY:
  * - The Gemini API key is NEVER placed in Expo config or EXPO_PUBLIC_* env vars.
- * - Only the optional backend proxy URL (`EXPO_PUBLIC_BACKEND_URL`) is injected;
+ * - Only the backend proxy URL (`EXPO_PUBLIC_BACKEND_URL`) is injected;
  *   when unset, the app runs cleanly in offline/local mock mode.
+ *
+ * Uses CommonJS (.js) so `eas-cli`, Expo SDK 52, and EAS Cloud Prebuild
+ * always load it reliably across Node versions without TS transpiler issues.
  */
-export default ({ config }: ConfigContext): ExpoConfig => ({
+module.exports = ({ config }) => ({
   ...config,
   name: "Bubble AI",
   slug: "bubble-ai",
-  version: "0.1.0",
+  owner: "ashishkhankari",
+  version: "0.1.1",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
@@ -26,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: "com.bubbleai.app",
-    versionCode: 1,
+    versionCode: 3,
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       monochromeImage: "./assets/monochrome-icon.png",
@@ -43,7 +45,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "android.permission.RECEIVE_BOOT_COMPLETED",
       "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
       "android.permission.SCHEDULE_EXACT_ALARM",
-      "android.permission.USE_EXACT_ALARM",
       "android.permission.WAKE_LOCK",
       "android.permission.VIBRATE",
       "android.permission.INTERNET",
@@ -63,8 +64,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         android: {
           minSdkVersion: 29, // Android 10 minimum per spec
-          compileSdkVersion: 35,
-          targetSdkVersion: 35,
+          compileSdkVersion: 36,
+          targetSdkVersion: 36,
+          buildToolsVersion: "36.0.0",
         },
       },
     ],
@@ -89,6 +91,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "./plugins/withBubbleOverlay",
   ],
   extra: {
+    eas: {
+      projectId: "acfcc56a-8da6-4f9d-8b00-5720f50ca5e6",
+    },
     backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL ?? "",
     router: {
       origin: false,

@@ -1,5 +1,6 @@
 const {
   withAndroidManifest,
+  withGradleProperties,
   AndroidConfig,
 } = require("@expo/config-plugins");
 
@@ -27,7 +28,6 @@ const REQUIRED_PERMISSIONS = [
   "android.permission.RECEIVE_BOOT_COMPLETED",
   "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
   "android.permission.SCHEDULE_EXACT_ALARM",
-  "android.permission.USE_EXACT_ALARM",
   "android.permission.WAKE_LOCK",
 ];
 
@@ -160,7 +160,7 @@ function ensureOverlayComponents(mainApplication) {
 }
 
 const withBubbleOverlay = (config) => {
-  return withAndroidManifest(config, (modConfig) => {
+  config = withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
 
     for (const perm of REQUIRED_PERMISSIONS) {
@@ -176,6 +176,26 @@ const withBubbleOverlay = (config) => {
 
     return modConfig;
   });
+
+  // Suppress AGP warning when compiling against Android 16 (API 36) on Expo SDK 52
+  config = withGradleProperties(config, (modConfig) => {
+    const key = "android.suppressUnsupportedCompileSdk";
+    const existing = modConfig.modResults.find(
+      (item) => item.type === "property" && item.key === key
+    );
+    if (existing) {
+      existing.value = "36";
+    } else {
+      modConfig.modResults.push({
+        type: "property",
+        key,
+        value: "36",
+      });
+    }
+    return modConfig;
+  });
+
+  return config;
 };
 
 module.exports = withBubbleOverlay;

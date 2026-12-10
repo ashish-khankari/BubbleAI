@@ -35,8 +35,9 @@ Thumbs.db
 .idea/
 *.iml
 
-# Firebase
+# Firebase / Cloudflare
 .firebase/
+.wrangler/
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
