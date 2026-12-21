@@ -15,7 +15,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Only display information crosses the bridge. Firebase owns session storage and refresh. */
+/** Firebase owns session storage and refresh. Short-lived tokens are used only for Firebase requests. */
 class BubbleAuthModule : Module() {
   private val accounts by lazy { Accounts() }
   private val context: Context get() = requireNotNull(appContext.reactContext).applicationContext
@@ -24,6 +24,8 @@ class BubbleAuthModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BubbleAuth")
     Function("current") { accounts.current() }
+    Function("project") { accounts.project() }
+    AsyncFunction("accessToken") Coroutine { uid: String -> accounts.accessToken(uid).await() }
     AsyncFunction("guest") Coroutine { -> runAuth { accounts.guest().await() } }
     AsyncFunction("google") Coroutine { -> runAuth { accounts.google(googleToken()).await() } }
     AsyncFunction("email") Coroutine { email: String, password: String, register: Boolean ->

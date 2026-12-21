@@ -2,7 +2,7 @@
 
 **Bubble AI** places a draggable floating voice bubble over every Android app. Tap the bubble while reading WhatsApp, Chrome, or YouTube, speak naturally (English-India, Hindi, Marathi, or mixed), and AI turns your speech into a clean to-do or updates an existing task in under 3 seconds — without leaving the app you are in.
 
-> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Firebase handles guest, Google and email identities. SQLite holds device-local tasks and reminders, with no cloud task database or audio storage.
+> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Firebase handles guest, Google, username and email identities. SQLite holds tasks offline. Signed-in users can opt into Firestore backup. See [Firebase setup](docs/FIREBASE_SETUP.md) before distributing this build.
 
 ---
 
@@ -251,7 +251,9 @@ See [docs/MANUAL_TEST_CHECKLIST.md](./docs/MANUAL_TEST_CHECKLIST.md) for the ful
 
 Enable Anonymous, Google and Email/Password in Firebase. Register the SHA-1 fingerprints for the debug, EAS tester and Play app signing certificates. Download the refreshed Android client config. Its web OAuth client ID becomes `default_web_client_id` during Gradle resource processing. A native rebuild is required.
 
-The local Expo module `modules/bubble-auth` uses Android Credential Manager and Firebase Authentication. Its Java library isolates Firebase Auth 25 from Expo 52’s older Kotlin compiler. The SDK stores the session. Neither the app database nor the voice Worker receives passwords or Firebase tokens. Guest upgrades link new credentials, while returning users sign in to their existing account. Tasks and reminder alarms remain on the device and are shared across sign-ins. There is no account-based task sync, billing or server-side authorization of AI calls here.
+The local Expo module `modules/bubble-auth` uses Android Credential Manager and Firebase Authentication. Its Java library isolates Firebase Auth 25 from Expo 52’s older Kotlin compiler. The SDK stores the session. Neither the app database nor the voice Worker receives passwords or Firebase tokens. Guest tasks join the signed-in account. Signing out hides that account’s tasks and pauses its alerts. Backup requires explicit consent on each phone. Settings → Compare plans is a preview. Purchases and subscription quotas are disabled.
+
+Username accounts use the same Firebase password provider. The app normalizes the name, then encodes it into a non-deliverable `u1-…@username.bubble.invalid` identifier. This format is reversible and must stay stable across app versions. The UI hides the internal address and skips email verification. Users can generate a one-time recovery code from Account and keep it outside the app. The recovery function must be deployed first. Use the Firebase UID for future entitlements, and never treat a username as a verified email.
 
 ### Firebase Analytics on Android
 

@@ -1,4 +1,5 @@
 export { parseVoice } from "./firebase.js";
+export { usernameRecovery } from "./recovery.js";
 export { createCoreHandler } from "./handler.js";
 export { createGeminiClient } from "./geminiClient.js";
 export { BUBBLE_AI_SYSTEM_PROMPT, buildUserPrompt } from "./prompt.js";

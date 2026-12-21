@@ -82,6 +82,8 @@ import { voiceSaveDelay, taskTitleKey, dueDay } from "../domain/voiceSave";
 import { validateClientParseResponse } from "../domain/voiceSchema";
 import { askVoiceConsent, configureVoice, checkMicrophonePermission, requestMicrophonePermission } from "../services/speechRecognition";
 import { REJECT_USER_MESSAGE } from "../constants/theme";
+import {switchOwner} from "../db/backup";
+import {currentOwner} from "../services/cloud";
 
 interface AppContextValue {
   ready: boolean;
@@ -107,6 +109,7 @@ interface AppContextValue {
   editingTask: TaskWithComputed | null;
 
   refreshAll: () => Promise<void>;
+  reloadAccount: (restored?:boolean, deleted?:boolean) => Promise<void>;
   refreshPermissions: () => Promise<PermissionStatusMap>;
   requestUnrestrictedBattery: () => Promise<void>;
   openExactAlarmSettings: () => Promise<void>;
@@ -1183,10 +1186,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setBubbleEnabled,
   ]);
 
+  const reloadAccount = useCallback(async (restored=false, deleted=false) => {
+    const changed = await switchOwner(currentOwner(),deleted);
+    if (!restored && !changed) return;
+    lastVoiceTask.current=null;
+    pendingRef.current=null;
+    undoRef.current=null;
+    setUndoEntry(null);
+    setEditingTask(null);
+    setPendingConfirmation(null);
+    await cancelAllAppNotifications();
+    const next=await loadSettings();
+    settingsRef.current=next;
+    setSettings(next);
+    if (isBubbleOverlayAvailable) await BubbleOverlay.updateLanguage(next.language).catch(()=>{});
+    const opts=getReminderOpts();
+    await configureNotificationActions(opts.locale);
+    const all=await reloadTasksAndStats();
+    if(voiceAllowed.current) await refreshVoice();
+    for (const item of all) {
+      if (item.status==="completed" || !item.due || Date.parse(item.due)<=Date.now()) continue;
+      const id=await syncTaskReminder(item,opts);
+      if (id!==item.notificationId) await updateTask(item.id,{notificationId:id});
+    }
+  },[getReminderOpts,reloadTasksAndStats,refreshVoice]);
+
   // Initial boot
   useEffect(() => {
     let mounted = true;
     (async () => {
+      if (await switchOwner(currentOwner())) await cancelAllAppNotifications();
       const loadedSettings = await loadSettings();
       if (!mounted) return;
       setSettings(loadedSettings);
@@ -1416,6 +1445,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     rejectionBanner,
     editingTask,
     refreshAll,
+    reloadAccount,
     refreshPermissions,
     requestUnrestrictedBattery,
     openExactAlarmSettings,

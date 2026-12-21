@@ -14,22 +14,22 @@ module.exports = ({ config }) => ({
   name: "Bubble AI",
   slug: "bubble-ai",
   owner: "ashishkhankari",
-  version: "0.2.2",
+  version: "0.2.5",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
   userInterfaceStyle: "dark",
+  backgroundColor: "#18152F",
+  androidStatusBar: { backgroundColor: "#18152F", barStyle: "light-content" },
+  androidNavigationBar: { backgroundColor: "#18152F", barStyle: "light-content" },
   newArchEnabled: false, // Stable compatibility for custom Kotlin overlay service
   platforms: ["android"],
-  splash: {
-    image: "./assets/splash-icon.png",
-    resizeMode: "contain",
-    backgroundColor: "#18152F",
-  },
   android: {
+    softwareKeyboardLayoutMode: "resize",
+    allowBackup: false,
     package: "com.bubbleai.app",
     googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
-    versionCode: 7,
+    versionCode: 10,
     blockedPermissions: [
       "android.permission.ACCESS_FINE_LOCATION",
       "android.permission.ACTIVITY_RECOGNITION",
@@ -62,6 +62,11 @@ module.exports = ({ config }) => ({
   },
   plugins: [
     "expo-router",
+    ["expo-splash-screen", {
+      image: "./assets/splash-icon.png", imageWidth: 144, backgroundColor: "#18152F"
+    }],
+    "./plugins/withLaunchTheme",
+    "./plugins/withPlanFonts",
     [
       "expo-font",
       {

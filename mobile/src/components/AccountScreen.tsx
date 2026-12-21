@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
-import {ActivityIndicator, Alert, BackHandler, Image, Keyboard, Linking, Pressable,
+import {ActivityIndicator, Alert, Animated as Motion, BackHandler, Image, Keyboard, Linking, Pressable,
   ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useRouter} from "expo-router";
@@ -11,6 +11,9 @@ import {COLORS as c} from "../constants/theme";
 import {usernameAddress, validateUsernameForm, validateEmailForm, type PasswordMode, type Result} from "../domain/auth";
 import {accountCopy} from "../i18n/onboarding";
 import {WelcomeSky} from "./Welcome";
+import {BackupControls} from "./BackupControls";
+import {useFormKeyboard} from "./useFormKeyboard";
+import {recoverUsername,usernameRecoveryEnabled} from "../services/cloud";
 
 type Mode = "choose" | PasswordMode;
 type ActionProps = {title:string; press:()=>void; kind?:"google"|"username"|"email"|"link"|"danger"};
@@ -42,7 +45,7 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   const small = height<750 || width<365;
   const onboarding = !!onBack;
   const {uiLocale,t,settings,updateSettings} = useApp();
-  const {user,perform,signOut} = useAuth();
+  const {user,perform,signOut,cloud,sync} = useAuth();
   const tr = accountCopy(uiLocale);
   const member = !!user && !user.anonymous;
   const pending = member && !!user.email && !user.verified && !user.google;
@@ -51,6 +54,8 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   const [address,setAddress] = useState("");
   const [password,setPassword] = useState("");
   const [confirmation,setConfirmation] = useState("");
+  const [recovery,setRecovery] = useState("");
+  const recoveryInput = useRef<TextInput>(null);
   const [shown,setShown] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
@@ -59,13 +64,15 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   const passwordInput = useRef<TextInput>(null);
   const confirmationInput = useRef<TextInput>(null);
   const reduced = useReducedMotion();
+  const keyboard=useFormKeyboard(reduced);
   const form = !member && mode!=="choose";
-  const creatingUsername = useUsername && mode==="register";
+  const recovering = useUsername && mode==="reset";
+  const creatingUsername = useUsername && (mode==="register" || recovering);
   const identifierLabel = tr(useUsername?"username":"address");
 
   function switchTo(next:Mode) {
     Keyboard.dismiss();
-    setNotice(""); setError(""); setPassword(""); setConfirmation(""); setShown(false);
+    setNotice(""); setError(""); setPassword(""); setConfirmation(""); setRecovery(""); setShown(false);
     if (next==="choose") { setAddress(""); setUseUsername(false); }
     setMode(next);
   }
@@ -116,8 +123,6 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
       const sent = await perform(auth=>auth.verify());
       if (sent==="ok") setNotice(tr("sent"));
       else setError(tr("retry"));
-    } else if (onboarding) {
-      await enter(false);
     }
   }
 
@@ -125,7 +130,16 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
     if (mode==="choose") return;
     void run(async()=>{
       if (mode==="reset") {
-        if (useUsername || !ok(validateEmailForm(mode,address,password))) return;
+        if(useUsername){
+          if(!ok(validateUsernameForm("register",address,password,confirmation))) return;
+          const alias=usernameAddress(address);
+          if(alias && await recoverUsername(alias,recovery,password)){
+            switchTo("login");
+            setNotice(tr("recovered"));
+          } else setError(tr("invalidCode"));
+          return;
+        }
+        if (!ok(validateEmailForm(mode,address,password))) return;
         if (ok(await perform(auth=>auth.reset(address.trim())))) {
           switchTo("login");
           setNotice(tr("resetSent"));
@@ -156,20 +170,30 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   }
 
   const title = member ? (pending?"verify":"account") : mode==="choose" ? (onboarding?"welcome":"account") : mode;
+  const submitAction=<Action title={tr(mode==="reset"&&!useUsername?"send":mode==="choose"?"login":mode)} press={submit}/>;
   return <SafeAreaView style={s.safe} edges={["left","right","bottom"]}>
-    <ScrollView key={member?"member":mode} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-      contentContainerStyle={{flexGrow:1}}>
-      <WelcomeSky step={2} back={back} compact={form || !onboarding || member}/>
-      <Animated.View entering={reduced?undefined:FadeInDown.duration(290)} style={[s.content,small&&{gap:12,paddingBottom:6}]}>
+    <View style={{flex:1,paddingBottom:keyboard.overlap}} ref={keyboard.viewport} onLayout={keyboard.resize} collapsable={false}>
+    <View style={{flex:1}} ref={keyboard.bounds} collapsable={false}>
+    <ScrollView key={member?"member":mode} ref={keyboard.scroll} style={{flex:1}}
+      keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false}
+      onScroll={e=>{keyboard.offset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={16}
+      onLayout={()=>{if(keyboard.open) requestAnimationFrame(keyboard.reveal);}}
+      contentContainerStyle={{flexGrow:1,paddingBottom:keyboard.open?40:0}}>
+      <Motion.View style={form?keyboard.header:undefined}>
+        <WelcomeSky step={2} back={back} compact={form || !onboarding || member}/>
+      </Motion.View>
+      <Animated.View entering={reduced?undefined:FadeInDown.duration(290)}
+        style={[s.content,(small || creatingUsername)&&{gap:12,paddingBottom:6}]}>
         <View style={s.heading}>
           <Text accessibilityRole="header" style={[s.title,uiLocale==="en"&&{letterSpacing:-.9},small&&{fontSize:26}]}>{tr(title)}</Text>
           {member && <Text selectable style={s.description}>{user.username || user.email}</Text>}
           {!form && !member && <Text style={s.description}>{tr(onboarding?"later":"local")}</Text>}
-          {member && user.username && <Text style={s.note}>{tr("noRecovery")}</Text>}
+          {member && user.username && <Text style={s.note}>{tr(usernameRecoveryEnabled?"saveCode":"noRecovery")}</Text>}
           {member && user.email && !pending && <Text style={s.success}>{user.google?"Google":tr("verified")}</Text>}
-          {form && useUsername && <Text style={s.description}>{tr(creatingUsername?"noRecovery":"usernameLogin")}</Text>}
+          {form && useUsername && <Text style={s.description}>{tr(recovering?"useCode":creatingUsername?(usernameRecoveryEnabled?"saveCode":"noRecovery"):"usernameLogin")}</Text>}
         </View>
-        <View pointerEvents={busy?"none":"auto"} accessibilityState={{busy}} style={s.options}>
+        <View pointerEvents={busy?"none":"auto"} accessibilityState={{busy}}
+          style={[s.options,creatingUsername && small && {gap:6}]}>
           {member ? <>
             {pending && <>
               <Action title={tr("check")} press={()=>void run(async()=>{
@@ -186,10 +210,14 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
               })}/>
             </>}
             <Text style={s.description}>{tr("local")}</Text>
+            <BackupControls key={user.uid}/>
             {onboarding && <Action title={tr("done")} press={()=>void run(()=>enter(false))}/>}
-            <Action title={tr("logout")} kind="link" press={()=>void run(async()=>{
-              if (ok(await signOut())) switchTo("choose");
-            })}/>
+            <Action title={tr("logout")} kind="link" press={()=>Alert.alert(tr("logout"),tr("logoutNote"),[
+              {text:t.cancel,style:"cancel"},{text:tr("logout"),onPress:()=>void run(async()=>{
+                if(cloud.enabled) await sync("check");
+                if (ok(await signOut())) switchTo("choose");
+              })},
+            ])}/>
           </> : mode==="choose" ? <>
             {(onboarding || (!user && !settings.guestRequested)) &&
               <Action title={tr("guest")} press={()=>void run(()=>enter(true))}/>}
@@ -202,20 +230,27 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
             </View>
           </> : <>
             <Text style={s.fieldName}>{identifierLabel}</Text>
-            <TextInput accessibilityLabel={identifierLabel} value={address} onChangeText={setAddress}
+            <TextInput onFocus={keyboard.focus} accessibilityLabel={identifierLabel} value={address} onChangeText={setAddress}
               style={s.field} placeholder={useUsername?tr("usernameExample"):"name@example.com"} placeholderTextColor={c.textMuted}
               keyboardType={useUsername?"default":"email-address"} autoCapitalize="none" autoCorrect={false}
               autoComplete={useUsername?"username":"email"}
-              returnKeyType={mode==="reset"?"send":"next"} editable={!busy}
-              onSubmitEditing={()=>mode==="reset"?submit():passwordInput.current?.focus()}/>
-            {creatingUsername && <Text style={s.hint}>{tr("badUsername")}</Text>}
-            {mode!=="reset" && <>
-              <Text style={s.fieldName}>{tr("password")}</Text>
+              returnKeyType={mode==="reset"&&!useUsername?"send":"next"} editable={!busy}
+              blurOnSubmit={false} onSubmitEditing={()=>recovering?recoveryInput.current?.focus():mode==="reset"?submit():passwordInput.current?.focus()}/>
+            {creatingUsername && !recovering && <Text style={s.hint}>{tr("badUsername")}</Text>}
+            {recovering && <>
+              <Text style={s.fieldName}>{tr("code")}</Text>
+              <TextInput ref={recoveryInput} onFocus={keyboard.focus} accessibilityLabel={tr("code")}
+                value={recovery} onChangeText={setRecovery} style={s.field} autoCorrect={false} autoComplete="off"
+                autoCapitalize="characters" returnKeyType="next" blurOnSubmit={false} onSubmitEditing={()=>passwordInput.current?.focus()}/>
+            </>}
+            {(mode!=="reset" || recovering) && <>
+              <Text style={s.fieldName}>{tr(recovering?"newPassword":"password")}</Text>
               <View style={s.pass}>
-                <TextInput ref={passwordInput} accessibilityLabel={tr("password")} value={password}
+                <TextInput ref={passwordInput} onFocus={keyboard.focus} accessibilityLabel={tr(recovering?"newPassword":"password")} value={password}
                   style={[s.field,{flex:1,backgroundColor:"transparent"}]} onChangeText={setPassword} secureTextEntry={!shown}
                   placeholder={tr(creatingUsername?"usernamePassword":mode==="register"?"passwordHint":"password")} placeholderTextColor={c.textMuted}
-                  autoCapitalize="none" autoCorrect={false} autoComplete={mode==="register"?"new-password":"current-password"}
+                  autoCapitalize="none" autoCorrect={false} autoComplete={mode!=="login"?"new-password":"current-password"}
+                  blurOnSubmit={!creatingUsername}
                   returnKeyType={creatingUsername?"next":"go"} editable={!busy}
                   onSubmitEditing={()=>creatingUsername?confirmationInput.current?.focus():submit()}/>
                 <Pressable accessibilityRole="button" onPress={()=>setShown(!shown)} style={s.show}>
@@ -225,18 +260,16 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
             </>}
             {creatingUsername && <>
               <Text style={s.fieldName}>{tr("confirm")}</Text>
-              <TextInput ref={confirmationInput} accessibilityLabel={tr("confirm")} value={confirmation}
+              <TextInput ref={confirmationInput} onFocus={keyboard.focus} accessibilityLabel={tr("confirm")} value={confirmation}
                 onChangeText={setConfirmation} style={s.field} secureTextEntry={!shown}
                 autoCapitalize="none" autoCorrect={false} autoComplete="new-password" editable={!busy}
                 returnKeyType="go" onSubmitEditing={submit}/>
             </>}
-            {mode==="login" && !useUsername && <Pressable accessibilityRole="button" onPress={()=>switchTo("reset")} style={s.forgot}>
-              <Text style={{color:c.accent}}>{tr("forgot")}</Text>
+            {mode==="login" && (!useUsername || usernameRecoveryEnabled) && <Pressable accessibilityRole="button" onPress={()=>switchTo("reset")} style={s.forgot}>
+              <Text style={{color:c.accent}}>{tr(useUsername?"recover":"forgot")}</Text>
             </Pressable>}
             {!!error && <Text accessibilityLiveRegion="polite" style={[s.description,{color:c.warning}]}>{error}</Text>}
-            <View style={{marginTop:8}}>
-              <Action title={tr(mode==="reset"?"send":mode)} press={submit}/>
-            </View>
+            {!keyboard.open && <View style={{marginTop:8}}>{submitAction}</View>}
             {mode!=="reset" && <Action kind="link" title={tr(mode==="register"?"existing":"newAccount")}
               press={()=>switchTo(mode==="register"?"login":"register")}/>}
           </>}
@@ -258,11 +291,15 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
         </View>}
       </Animated.View>
     </ScrollView>
+    </View>
+    {form && keyboard.open && <View pointerEvents={busy?"none":"auto"} style={s.sticky}>{submitAction}</View>}
+    </View>
   </SafeAreaView>;
 }
 
 const s=StyleSheet.create({
   safe:{flex:1,backgroundColor:c.bg},
+  sticky:{paddingVertical:8,paddingHorizontal:24,alignSelf:"center",width:"100%",maxWidth:476},
   content:{flexGrow:1,justifyContent:"space-evenly",gap:22,paddingTop:10,paddingBottom:20,paddingHorizontal:24,
     width:"100%",maxWidth:476,alignSelf:"center"},
   heading:{gap:9},

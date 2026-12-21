@@ -4,6 +4,7 @@ import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import Animated, {FadeInDown, useReducedMotion} from "react-native-reanimated";
 import {AccountScreen} from "../src/components/AccountScreen";
+import {PermissionTour} from "../src/components/PermissionTour";
 import {WelcomeSky, Example} from "../src/components/Welcome";
 import {Glyph} from "../src/components/SkyFrame";
 import {COLORS as c} from "../src/constants/theme";
@@ -20,12 +21,13 @@ export default function OnboardingScreen() {
   const [step,setStep] = useState(0);
   const reduced = useReducedMotion();
   useEffect(() => {
-    if (step!==1) return;
-    const listener = BackHandler.addEventListener("hardwareBackPress",()=>{setStep(0); return true;});
+    if (step!==1 && step!==2) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress",()=>{setStep(step-1); return true;});
     return () => listener.remove();
   },[step]);
 
-  if (step===2) return <AccountScreen onBack={()=>setStep(1)}/>;
+  if (step===3) return <AccountScreen onBack={()=>setStep(2)}/>;
+  if (step===2) return <PermissionTour back={()=>setStep(1)} next={()=>replay?router.back():setStep(3)}/>;
   return <SafeAreaView style={s.safe} edges={["left","right","bottom"]}>
     <ScrollView key={step} contentContainerStyle={{flexGrow:1}} showsVerticalScrollIndicator={false}>
       <WelcomeSky step={step} back={step===1 ? ()=>setStep(0) : replay ? ()=>router.back() : undefined}/>
@@ -40,12 +42,12 @@ export default function OnboardingScreen() {
       </Animated.View>
     </ScrollView>
     <View style={[s.footer,small&&{gap:12,paddingBottom:10}]}>
-      <View style={s.dots} accessible accessibilityRole="progressbar" accessibilityValue={{min:1,max:replay?2:3,now:step+1}}>
-        {(replay?[0,1]:[0,1,2]).map(i=><View key={i} style={[s.dot,step===i&&{width:24,backgroundColor:c.accent}]}/>)}
+      <View style={s.dots} accessible accessibilityRole="progressbar" accessibilityValue={{min:1,max:replay?3:4,now:step+1}}>
+        {(replay?[0,1,2]:[0,1,2,3]).map(i=><View key={i} style={[s.dot,step===i&&{width:24,backgroundColor:c.accent}]}/>)}
       </View>
-      <Pressable accessibilityRole="button" onPress={()=>step===1&&replay ? router.back() : setStep(step+1)}
+      <Pressable accessibilityRole="button" onPress={()=>setStep(step+1)}
         style={({pressed})=>[s.next,pressed && {opacity:.86,transform:[{scale:.98}]}]}>
-        <Text style={s.buttonText}>{tr(step===0?"next":replay?"back":"start")}</Text>
+        <Text style={s.buttonText}>{tr(step===0?"next":"start")}</Text>
         <Glyph name="next" ink={c.bg} size={21}/>
       </Pressable>
     </View>

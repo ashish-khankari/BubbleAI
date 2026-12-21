@@ -4,6 +4,17 @@ import {requireOptionalNativeModule} from "expo-modules-core";
 import type {Account, Result} from "../domain/auth";
 import {displayAccount, shouldCreateGuest} from "../domain/auth";
 import {useApp} from "./AppContext";
+import {backup,backupState,serial,type BackupAction} from "../db/backup";
+import {currentOwner,deleteRemote,removeRecovery} from "../services/cloud";
+
+// Only expose known failure categories. Native messages can contain task data.
+function backupFailure(error:unknown) {
+  const reason=error instanceof Error?error.message:"";
+  if(/SQLITE_BUSY|database is locked/i.test(reason)) return "locked";
+  if(["size","removed","changed","session","denied","quota","service","network","timeout",
+      "response","localData","remoteData","receipt","conflict","configuration"].includes(reason)) return reason;
+  return "failed";
+}
 
 type NativeAuth = {
   current(): Account | null;
@@ -23,6 +34,8 @@ type AuthState = {
   user: Account | null;
   perform: (action: AuthAction) => Promise<Result>;
   signOut: (remove?: boolean) => Promise<Result>;
+  cloud: {enabled:boolean; time?:string|null; status:string};
+  sync: (action:BackupAction)=>Promise<void>;
 };
 const Auth = createContext<AuthState | null>(null);
 
@@ -31,14 +44,87 @@ function snapshot() {
 }
 
 export function AuthProvider({children}: React.PropsWithChildren) {
-  const {ready, settings, updateSettings, isOffline} = useApp();
+  const {ready, settings, tasks, updateSettings, isOffline, reloadAccount} = useApp();
   const [user, setUser] = useState(snapshot);
-  const perform = useCallback(async (action: AuthAction): Promise<Result> => {
+  const uid=user && !user.anonymous ? user.uid : undefined;
+  const [cloud,setCloud]=useState<AuthState["cloud"]>({enabled:false,status:"idle"});
+  const perform = useCallback(async (action: AuthAction, removing=false): Promise<Result> => {
     if (!native) return "failed";
-    try { return await action(native); }
-    catch { return "failed"; }
-    finally { setUser(snapshot()); }
-  }, []);
+    return serial(async ():Promise<Result>=>{
+      const before=currentOwner();
+      try {
+        if (removing && before) {
+          // Ask for a fresh sign-in before any destructive cloud operation.
+          const age=Date.now()-(native.current()?.lastSignIn??0);
+          if(age<0 || age>4*60*1000) return "recent";
+          await removeRecovery(before);
+          await deleteRemote(before);
+          await backup(before,"pause");
+          setCloud({enabled:false,status:"removed"});
+        }
+        const result=await action(native);
+        if (before!==currentOwner()) {
+          setCloud({enabled:false,status:"idle"});
+          await reloadAccount(false,removing && result==="ok");
+        }
+        return result;
+      } catch { return "failed"; }
+      finally { setUser(snapshot()); }
+    });
+  }, [reloadAccount]);
+
+  const sync=useCallback(async(action:BackupAction)=>{
+    if(!uid) return;
+    await serial(async()=>{
+      if (currentOwner()!==uid) return;
+      if(action!=="check") setCloud(prev=>({...prev,status:"busy"}));
+      let status=action==="now" || action==="enable" ? "verified":"idle";
+      try {
+        if(await backup(uid,action)) {
+          try { await reloadAccount(true); }
+          catch { status="reminders"; }
+        }
+      } catch(e) {
+        status=backupFailure(e);
+      }
+      try {
+        const row=await backupState(uid);
+        if(currentOwner()!==uid) return;
+        if(status==="verified" && !row?.synced_at) status="receipt";
+        setCloud(prev=>{
+          if(action==="check" && status==="idle" && prev.time===row?.synced_at && prev.enabled===!!row?.enabled) return prev;
+          return {enabled:!!row?.enabled,time:row?.synced_at,status};
+        });
+      } catch {
+        if(currentOwner()===uid) setCloud(prev=>({...prev,status:"locked"}));
+      }
+    });
+  },[uid,reloadAccount]);
+
+  useEffect(()=>{
+    if(!ready||!uid) return;
+    let active=true;
+    void backupState(uid).then(row=>{
+      if(active && currentOwner()===uid) setCloud({enabled:!!row?.enabled,time:row?.synced_at,status:"idle"});
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[uid,ready]);
+
+  // Debounce local changes, including overlay writes discovered on foreground.
+  const changes = tasks.map(task=>task.id+task.updatedAt).join(",");
+  useEffect(()=>{
+    if(!ready || !uid || !cloud.enabled || isOffline) return;
+    const timer=setTimeout(()=>void sync("check"),4200);
+    return ()=>clearTimeout(timer);
+  },[ready,uid,cloud.enabled,isOffline,changes,settings,sync]);
+  useEffect(()=>{
+    if (!uid || !cloud.enabled || isOffline) return;
+    const sub=AppState.addEventListener("change",state=>{
+      if(state==="active") void sync("check");
+    });
+    const retry=setInterval(()=>{if(AppState.currentState==="active") void sync("check");},60000);
+    return ()=>{sub.remove();clearInterval(retry);};
+  },[uid,cloud.enabled,isOffline,sync]);
 
   // A guest can start offline. Only attempt anonymous sign-in after an explicit choice.
   const startGuest = ready && shouldCreateGuest(settings.consentAccepted,
@@ -66,10 +152,10 @@ export function AuthProvider({children}: React.PropsWithChildren) {
   const signOut = useCallback(async (remove = false): Promise<Result> => {
     // Don't re-create a Firebase identity immediately after an explicit deletion.
     try { await updateSettings({guestRequested: false}); } catch { return "failed"; }
-    return perform(auth => remove ? auth.deleteAccount() : auth.signOut());
+    return perform(auth => remove ? auth.deleteAccount() : auth.signOut(),remove);
   }, [perform, updateSettings]);
 
-  return <Auth.Provider value={{user,perform,signOut}}>{children}</Auth.Provider>;
+  return <Auth.Provider value={{user,perform,signOut,cloud,sync}}>{children}</Auth.Provider>;
 }
 
 export function useAuth() {

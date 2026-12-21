@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import { getDatabase } from "./database";
+import type { SQLiteDatabase } from "expo-sqlite";
 import type {
   AppSettings,
   OpenTaskRef,
@@ -81,8 +82,8 @@ function rowToTask(row: TaskRow): Task {
   };
 }
 
-export async function listAllTasks(): Promise<Task[]> {
-  const db = await getDatabase();
+export async function listAllTasks(connection?:SQLiteDatabase): Promise<Task[]> {
+  const db = connection ?? await getDatabase();
   const rows = await db.getAllAsync<TaskRow>(
     "SELECT * FROM tasks ORDER BY created_at DESC"
   );
@@ -187,8 +188,8 @@ export async function createTask(input: {
   };
 }
 
-export async function restoreTaskSnapshot(task: Task): Promise<void> {
-  const db = await getDatabase();
+export async function restoreTaskSnapshot(task: Task, connection?:SQLiteDatabase): Promise<void> {
+  const db = connection ?? await getDatabase();
   await db.runAsync(
     `INSERT OR REPLACE INTO tasks (
       id, title, status, due, priority, category, recurrence, notes, raw_transcript,
@@ -232,6 +233,11 @@ export async function updateTask(
     notificationId: string | null;
   }>
 ): Promise<Task | null> {
+  if (patch.notificationId !== undefined && Object.keys(patch).length===1) {
+    const db=await getDatabase();
+    await db.runAsync("UPDATE tasks SET notification_id=? WHERE id=?",patch.notificationId,id);
+    return getTaskById(id);
+  }
   const existing = await getTaskById(id);
   if (!existing) return null;
 
@@ -355,6 +361,8 @@ export async function wipeAllLocalData(): Promise<void> {
   const db = await getDatabase();
   await db.execAsync(`
     DELETE FROM tasks;
+    DELETE FROM parked_tasks;
+    DELETE FROM backup_state;
     DELETE FROM tester_events;
     DELETE FROM settings;
   `);

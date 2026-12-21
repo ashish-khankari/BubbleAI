@@ -1,5 +1,6 @@
 import { resolvedMode } from "../alerts";
 import { voiceSaveDelay } from "../voiceSave";
+import {decodeBackup,encodeBackup,mergeBackups,snapshot} from "../backup";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -29,7 +30,7 @@ import type { Task } from "../../types";
 import {dailyDeck} from "../dailyDeck";
 import {moonPath, skyAt, skyCoordinates} from "../sky";
 import {reminderExamples} from "../../i18n/onboarding";
-import {shouldCreateGuest,validateEmailForm} from "../auth";
+import {displayAccount,shouldCreateGuest,usernameAddress,validateEmailForm,validateUsernameForm} from "../auth";
 import {accountCopy} from "../../i18n/onboarding";
 import type {LanguageMode} from "../../types";
 
@@ -54,10 +55,42 @@ test("Email registration, login and reset have separate validation rules", () =>
   }
 });
 
+test("Username sign-in uses stable, reversible Firebase identifiers in both scripts", () => {
+  assert.equal(usernameAddress(" AbC "), "u1-02p02q02r@username.bubble.invalid");
+  assert.equal(usernameAddress("AbC"), usernameAddress("abc"));
+  assert.equal(usernameAddress("फ़राह"),usernameAddress("फ़राह"));
+  const names = ["anaya_7","अनया_७","योगेश","स्नेहा","श्रद्धा","पुणे_2026","a".repeat(20)];
+  assert.equal(new Set(names.map(usernameAddress)).size,names.length);
+  for (const name of names) {
+    const email = usernameAddress(name);
+    assert.ok(email && email.split("@")[0].length<=64);
+    const user = displayAccount({anonymous:false,verified:false,google:false,email});
+    assert.equal(user?.username,name);
+    assert.equal(user?.email,null);
+    for (const mode of ["register","login","reset"] as const) {
+      assert.equal(validateEmailForm(mode,email.toUpperCase(),"aPassword"),"badEmail");
+    }
+  }
+  const real = {anonymous:false,google:true,verified:true,email:"real@example.com"};
+  assert.equal(displayAccount(real),real);
+  assert.equal(displayAccount(null),null);
+});
+
+test("Username validation rejects unsupported names, weak passwords and typos", () => {
+  for (const name of ["","ab","123","_tim","a".repeat(21),"foo bar","a+b","name@example.com","्राम"]) {
+    assert.equal(validateUsernameForm("login",name,"abc12345",""),"badUsername");
+  }
+  assert.equal(validateUsernameForm("register","sneha","1234567","1234567"),"longerPassword");
+  assert.equal(validateUsernameForm("register","sneha","pass word","pass word "),"mismatch");
+  assert.equal(validateUsernameForm("register","sneha","pass word","pass word"),"ok");
+  assert.equal(validateUsernameForm("login","sneha","",""),"emptyPassword");
+  assert.equal(validateUsernameForm("login","sneha","pass word",""),"ok");
+});
+
 test("Welcome and account options are available in each display language", () => {
   for (const locale of ["hi","mr","en"] as const) {
     const tr=accountCopy(locale);
-    for (const key of ["guest","google","email","register","reset","intro","deleteAccount"] as const) {
+    for (const key of ["guest","google","email","username","noRecovery","register","reset","intro","deleteAccount"] as const) {
       assert.ok(tr(key).length>0);
       if (locale!=="en") assert.match(tr(key),/[\u0900-\u097F]/);
     }
@@ -112,6 +145,44 @@ function makeTask(overrides: Partial<Task>): Task {
     ...overrides,
   };
 }
+
+const prefs = {
+  language:"mixed",uiLanguage:"mr",reminderLeadMinutes:15,timezone:"Asia/Kolkata",
+  skyLocation:"private",onboardingCompleted:true,consentAccepted:true,bubbleEnabled:true,
+} as const;
+
+test("Backup keeps task details and language but strips private or device-specific fields", () => {
+  const row=makeTask({title:"आईला फोन कर",notes:"नोट",rawTranscript:"private",notificationId:"private"});
+  const text=encodeBackup(snapshot([row],prefs));
+  assert.doesNotMatch(text,/private|rawTranscript|notificationId|consentAccepted|skyLocation|bubbleEnabled/);
+  const restored=decodeBackup(text);
+  assert.equal(restored.tasks[0].notes,row.notes);
+  assert.equal(restored.preferences.uiLanguage,"mr");
+});
+
+test("Backup merge handles two phones, edits, concurrent deletion and new guest tasks", () => {
+  const before=makeTask({});
+  const changed={...before,title:"Changed",updatedAt:"2026-12-07T10:00:00Z"};
+  const base=snapshot([before],prefs);
+  const empty=snapshot([],prefs);
+  const local=snapshot([changed],prefs);
+  const remote=snapshot([{...changed,title:"Latest",updatedAt:"2026-12-08T10:00:00Z"}],prefs);
+  assert.deepEqual(mergeBackups(base,empty,base).tasks,[]);
+  assert.deepEqual(mergeBackups(base,base,empty).tasks,[]);
+  assert.deepEqual(mergeBackups(base,local,empty).tasks,local.tasks);
+  assert.deepEqual(mergeBackups(base,local,remote).tasks,remote.tasks);
+  const guest=snapshot([makeTask({id:"guest"})],prefs);
+  assert.deepEqual(mergeBackups(undefined,guest,remote).tasks.map(t=>t.id),["guest","t1"]);
+});
+
+test("Backup rejects malformed, duplicate and oversized records", () => {
+  const value=snapshot([makeTask({})],prefs);
+  assert.throws(()=>decodeBackup('{"version":2}'));
+  assert.throws(()=>decodeBackup(JSON.stringify({...value,tasks:[...value.tasks,...value.tasks]})));
+  assert.throws(()=>decodeBackup(JSON.stringify({...value,tasks:[{...value.tasks[0],due:"bad date"}]})));
+  const large=snapshot(Array.from({length:14},(_,i)=>makeTask({id:String(i),notes:"क".repeat(24000)})),prefs);
+  assert.throws(()=>encodeBackup(large),/size/);
+});
 
 test("Daily deck keeps overdue items, excludes tomorrow and resets progress at local midnight", () => {
   const rows = [

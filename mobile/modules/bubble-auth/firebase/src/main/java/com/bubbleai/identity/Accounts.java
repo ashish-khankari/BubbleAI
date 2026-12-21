@@ -5,6 +5,7 @@ import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.FirebaseTooManyRequestsException;
 import com.google.firebase.auth.*;
+import com.google.firebase.FirebaseApp;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -19,11 +20,27 @@ public final class Accounts {
             if (GoogleAuthProvider.PROVIDER_ID.equals(info.getProviderId())) google = true;
         }
         Map<String, Object> result = new HashMap<>();
+        result.put("uid", user.getUid());
+        FirebaseUserMetadata metadata = user.getMetadata();
+        result.put("lastSignIn", metadata == null ? 0L : metadata.getLastSignInTimestamp());
         result.put("anonymous", user.isAnonymous());
         result.put("email", user.getEmail());
         result.put("verified", user.isEmailVerified());
         result.put("google", google);
         return result;
+    }
+
+    public String project() { return FirebaseApp.getInstance().getOptions().getProjectId(); }
+
+    public Task<String> accessToken(String expectedUid) {
+        FirebaseUser user = requireUser();
+        if (user.isAnonymous() || !user.getUid().equals(expectedUid)) {
+            throw new IllegalStateException("Session changed");
+        }
+        return user.getIdToken(false).continueWith(task -> {
+            if (!requireUser().getUid().equals(expectedUid)) throw new IllegalStateException("Session changed");
+            return java.util.Objects.requireNonNull(task.getResult().getToken());
+        });
     }
 
     public Task<?> guest() {

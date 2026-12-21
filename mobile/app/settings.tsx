@@ -156,6 +156,12 @@ export default function SettingsScreen() {
           </View>
           <AppIcon name="chevron-forward" size={19} color={COLORS.accent}/>
         </Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>router.push("/plans")}
+          style={({pressed})=>[styles.group,styles.row,{marginBottom:14,backgroundColor:COLORS.accentSoft,opacity:pressed ? .75 : 1}]}>
+          <Text style={[styles.actionRowText,{color:COLORS.accent}]}>{account("plans")}</Text>
+          <Text style={styles.rowSub}>Bubble Premium</Text>
+          <AppIcon name="chevron-forward" size={19} color={COLORS.accent}/>
+        </Pressable>
         <SkySettings/>
         {/* Floating Mic */}
         <Text style={styles.sectionLabel}>{t.secFloatingMic}</Text>

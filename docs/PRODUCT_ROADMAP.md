@@ -11,8 +11,8 @@ Launch the current experience free. Let people capture a task in the language th
 | India | **Recommended for testing.** ₹99/month. The original ₹79/month remains a possible introductory price. |
 | Other countries | **Target.** US$4/month, with local prices reviewed in Play Console. |
 | Free voice quota | **Proposed.** 30 commands/month. Five per month was considered too restrictive. |
-| Accounts | **Implemented locally.** Guest access, Google and email/password sign-in. Device testing and rollout pending. |
-| Release status | The Cloudflare voice and text routes are deployed. Accounts, monthly plan quotas, billing and Pro features remain proposals. |
+| Accounts | **Implemented locally.** Guest access, Google, username/password and email/password sign-in. Device testing and rollout pending. |
+| Release status | The Cloudflare voice and text routes and Firestore backup rules are deployed. Accounts, backup and the plan preview await Android rollout. Username recovery remains disabled until the function is deployed. Quota enforcement and Google Play Billing remain pending. |
 
 ## 1. Current product and release checks
 
@@ -45,7 +45,8 @@ All allowances below are **per month** unless marked otherwise. These are produc
 | Live sky | Included | Included | Included |
 | Home screen widgets | To decide | Basic | Advanced |
 | Completion celebrations | Basic | Basic | Personalized |
-| Backup and cross-device sync, when available | Local only | Included | Included |
+| Optional backup and restore | Local only | Included | Included |
+| Live cross-device sync | — | — | Planned |
 | Smart rescheduling, memory, habits and location reminders | — | — | Planned |
 | Shared-message import, spoken responses and reminder escalation | — | — | Planned |
 | Weather animations and custom landscapes | — | — | Planned |
@@ -144,7 +145,8 @@ The optimization target is about **₹0.077 per voice request** at 1,200 text in
 
 | Component | Proposed role |
 |---|---|
-| Firebase Authentication | Guest access with optional Google or email/password sign-in. Tasks remain local to the device. |
+| Firebase Authentication | Guest access with optional Google, username or email sign-in. |
+| Firebase Firestore and Functions | [Opt-in backup and recovery codes](FIREBASE_SETUP.md). Guests use local storage. |
 | Google Play Billing | Monthly subscription, purchase restoration, renewal and subscription management. |
 | Cloudflare Workers | Existing AI backend. Add token verification, purchase validation and server-side quota checks. |
 | Cloudflare D1 | Proposed storage for minimal account records, usage counters and verified subscription access. |

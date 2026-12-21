@@ -135,16 +135,15 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       <h2>1. Overview</h2>
       <p>
         ${APP_NAME} is a privacy-first voice-to-task Android app developed by ${DEVELOPER_NAME}.
-        We built ${APP_NAME} so your tasks stay on your own device without requiring an email address,
-        cloud task database, or advertising profile.
+        You can use Bubble as a guest and keep tasks on your phone. Signed-in members can opt into cloud backup.
       </p>
     </section>
 
     <section>
       <h2>2. Data Stored Locally on Your Device</h2>
       <ul>
-        <li><strong>Tasks &amp; App Preferences:</strong> Your task titles, due dates, priorities, categories, recurrence schedules, notes, and settings are stored strictly locally on your device in an on-device SQLite database.</li>
-        <li><strong>Device storage</strong> Signing in does not back up, sync, hide or separate tasks by account. Anyone using the app on the same device can see its local tasks, including after you sign out.</li>
+        <li><strong>Tasks &amp; App Preferences:</strong> Your task titles, due dates, priorities, categories, recurrence schedules, notes, and settings are saved in SQLite on your device.</li>
+        <li><strong>Accounts on this phone</strong> Signing in adds guest tasks to that account. Signing out hides its tasks and pauses their alerts. The phone keeps those rows for the next sign-in. Preferences are shared on the device.</li>
         <li><strong>Optional AI voice</strong> With separate permission, tapping the microphone in the app or floating bubble captures up to 20 seconds of audio in memory. Recording ends when you pause, finish or cancel. Cancel before upload to discard the clip. Bubble does not save audio files or queue recordings for later upload. You can turn AI voice off in Settings and use typed input instead.</li>
       </ul>
     </section>
@@ -156,7 +155,7 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       </p>
       <ul>
         <li><strong>What is sent transiently:</strong> The voice clip or text command (up to 300 characters for text), current local date/time &amp; timezone, selected language mode, a random anonymous app-installation ID (used solely for abuse/rate limiting), and up to 50 open task titles/due times/statuses so voice commands can update or reschedule existing tasks.</li>
-        <li><strong>Zero Server Storage &amp; Zero Transcript Logging:</strong> Our backend is completely stateless. We do <strong>not</strong> store your tasks, transcripts, notes, or personal data in any database or log file. Requests are discarded immediately after returning the parsed JSON response.</li>
+        <li><strong>Voice processing</strong> The AI routing service processes requests without adding your audio or raw transcript to your task backup.</li>
         <li><strong>Voice tasks</strong> Clear new tasks can save automatically after a short countdown. You can cancel, edit or undo a save. The floating bubble can store tasks and schedule reminders while the main app is closed. Failed AI requests are not queued for later submission.</li>
       </ul>
     </section>
@@ -181,7 +180,8 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       <ul>
         <li><strong>Cloudflare Workers (Cloudflare, Inc.):</strong> Stateless HTTPS API routing and rate limiting.</li>
         <li><strong>Google Gemini API (Google LLC):</strong> Speech transcription and interpretation of spoken and typed tasks.</li>
-        <li><strong>Firebase Authentication (Google LLC)</strong> Guest mode uses an anonymous Firebase identifier when online. Optional email and Google sign-in use Firebase to manage an account ID, email address, linked provider information and authentication credentials. Google sign-in can also provide your profile name and photo. Firebase maintains a local session and handles email verification and password resets. Bubble does not send your password or sign-in tokens to its AI service. See <a href="https://firebase.google.com/support/privacy">Firebase privacy information</a>.</li>
+        <li><strong>Firebase Authentication (Google LLC)</strong> Guest mode uses an anonymous Firebase identifier when online. You can sign in with Google, email and password, or a username and password. Firebase manages your account ID, sign-in credentials, linked provider information and session. Google sign-in may provide your email, profile name and photo. For username sign-in, Firebase stores a reversibly encoded username as an internal address that cannot receive mail. Email accounts support verification and password reset links. Username users can generate a single-use recovery code. Firebase Cloud Functions process the code and new password for reset. Firestore stores the code digest under your account ID until replaced, used or deleted. Bubble does not send passwords or sign-in tokens to its AI service. See <a href="https://firebase.google.com/support/privacy">Firebase privacy information</a>.</li>
+        <li><strong>Optional Cloud Firestore backup (Google LLC)</strong> If enabled, Bubble stores a snapshot under your account ID. It contains task IDs, titles, notes, status, dates, priorities, categories, recurrence, language and reminder preferences. It excludes audio, raw transcript fields, location and device notification IDs. Task titles and notes may contain words you spoke. Changes upload while the app is open and online. Enabling backup also merges an existing snapshot into this phone.</li>
         <li><strong>Google Analytics for Firebase (Google LLC)</strong> Bubble uses automatic app usage events, such as first opens and session starts, along with an app-instance identifier and device information. Bubble disables advertising ID collection and ad personalization. It does not send task titles, notes, transcripts or audio as Analytics events. See <a href="https://support.google.com/analytics/answer/11582702">Google’s Analytics data disclosures</a>.</li>
         <li><strong>Android</strong> Provides microphone access on request. Google Play handles app distribution.</li>
       </ul>
@@ -190,12 +190,13 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
     <section>
       <h2>6. Data Retention &amp; Deletion</h2>
       <p>
-        Because we do not store your tasks or transcripts on our servers, you have complete control over your data at all times:
+        You can manage tasks and backups separately.
       </p>
       <ul>
         <li>Delete any individual task directly inside ${APP_NAME}.</li>
-        <li>Delete the current Firebase identity via <strong>Settings &rarr; Account &rarr; Delete account</strong>. You may need to sign in again first. This does not delete your Google account or the tasks stored on your phone. To request account deletion without the app, contact the developer using the contact details below from the email address linked to your Bubble account.</li>
-        <li>Erase local tasks, metrics, reminders and settings and sign out via <strong>Settings &rarr; Clear data on this phone</strong>. Clearing local storage does not delete your Firebase account. Delete an anonymous guest identity first if desired, as it cannot be recovered by email.</li>
+        <li>Pausing backup leaves the saved copy in Firestore until you replace or delete it. Use <strong>Settings &rarr; Account &rarr; Delete backup</strong> to erase it. This keeps local copies on your devices.</li>
+        <li>Delete the current Firebase identity, backup and recovery code via <strong>Settings &rarr; Account &rarr; Delete account</strong>. You may need to sign in again first. Local tasks remain visible to guests on this phone. Your Google account is unaffected. To request account deletion without the app, use the developer contact details below. Include your username or linked email if available. Ownership must be verified. Never send your password.</li>
+        <li>Erase local tasks, metrics, reminders and settings and sign out via <strong>Settings &rarr; Clear data on this phone</strong>. Your Firebase account and any cloud backup remain available after clearing local data. Delete an anonymous guest identity first if desired, as it cannot be recovered by email.</li>
         <li>Uninstalling ${APP_NAME} also removes all locally stored app data from your device.</li>
       </ul>
     </section>

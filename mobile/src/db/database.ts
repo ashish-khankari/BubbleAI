@@ -6,7 +6,7 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /**
  * Opens and initializes the on-device SQLite database.
- * Local only — no accounts, no cloud database, no audio storage.
+ * Local source of truth. Only an explicitly enabled, filtered snapshot goes to Firebase.
  */
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
@@ -20,6 +20,13 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   await db.execAsync(`
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS backup_state (
+      uid TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
+      snapshot TEXT, synced_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS parked_tasks (
+      uid TEXT NOT NULL, id TEXT NOT NULL, task TEXT NOT NULL, PRIMARY KEY(uid, id)
+    );
 
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY NOT NULL,

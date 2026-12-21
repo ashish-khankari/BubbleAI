@@ -1,4 +1,6 @@
 export type Account = {
+  uid?: string;
+  lastSignIn?: number;
   anonymous: boolean;
   email: string | null;
   username?: string;
