@@ -50,6 +50,13 @@ object TaskReminderScheduler {
 
   private val ioLock = Any()
 
+  // The main app and :overlay run in different JVMs and update the same alarm files.
+  private inline fun <T> withStoreLock(context: Context, block: () -> T): T = synchronized(ioLock) {
+    java.io.RandomAccessFile(File(context.filesDir, "bubble-reminders.lock"), "rw").use { file ->
+      file.channel.lock().use { block() }
+    }
+  }
+
   data class ScheduledReminder(
     val reminderId: String,
     val taskId: String,
@@ -61,7 +68,8 @@ object TaskReminderScheduler {
     val actionDoneLabel: String,
     val actionSnooze15Label: String,
     val actionSnooze1hLabel: String,
-    val dueTitle: String
+    val dueTitle: String,
+    val dueAtMs: Long = 0L
   )
 
   private fun remindersFile(context: Context): File =
@@ -162,9 +170,32 @@ object TaskReminderScheduler {
     scheduleForTask(context, taskId, parsed)
   }
 
-  fun scheduleForTask(context: Context, taskId: String, newReminders: List<ScheduledReminder>) {
+  private fun profile(context: Context, taskId: String) =
+    runCatching { OverlayTaskStore(context).alertProfile(taskId) }
+      .getOrElse { AlertProfile(mode = "silent", cards = false, progressive = false) }
+
+  fun scheduleForTask(context: Context, taskId: String, newReminders: List<ScheduledReminder>,
+                      snoozed: Boolean = false): Boolean {
+    val due = newReminders.firstOrNull { it.kind == "due" }
+    val planned = newReminders.map { it.copy(dueAtMs = due?.triggerAtMs ?: 0L) }.toMutableList()
+    if (due != null) {
+      val options = profile(context, taskId)
+      val now = System.currentTimeMillis()
+      for (offset in options.extraMinutes(snoozed)) {
+        val at = due.triggerAtMs + offset * 60_000L
+        if (at <= now + 10_000 || planned.any { it.triggerAtMs == at }) continue
+        val (kind, label) = when (offset) {
+          -5 -> "near" to options.tr("In 5 minutes", "5 मिनट में", "5 मिनिटांत")
+          5 -> "repeat" to options.tr("5 minutes overdue", "5 मिनट देर", "5 मिनिटे उशीर")
+          else -> "final" to options.tr("Final reminder", "आखिरी याद", "शेवटची आठवण")
+        }
+        planned.add(due.copy(reminderId = "$taskId::$kind::$at", triggerAtMs = at, kind = kind,
+          dueAtMs = due.triggerAtMs, title = label))
+      }
+    }
+    var armed = true
     ensureReminderChannels(context)
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       // Cancel any existing alarms for this taskId first
       val existingForTask = all.filter { it.taskId == taskId }
@@ -172,15 +203,16 @@ object TaskReminderScheduler {
 
       val remaining = all.filterNot { it.taskId == taskId }.toMutableList()
       val now = System.currentTimeMillis()
-      for (item in newReminders) {
-        if (item.triggerAtMs > now + 1_000L) {
+      for (item in planned) {
+        if (item.triggerAtMs > now) {
           remaining.add(item)
-          registerAlarm(context, item)
-        }
+          if (!registerAlarm(context, item)) armed = false
+        } else armed = false
       }
-      writeAllLocked(context, remaining)
+      if (!writeAllLocked(context, remaining)) armed = false
     }
     notifyOverlayRemindersChanged(context)
+    return armed
   }
 
   fun scheduleTestReminder(
@@ -209,7 +241,7 @@ object TaskReminderScheduler {
       actionSnooze1hLabel = actionSnooze1hLabel,
       dueTitle = dueTitle
     )
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       all.filter { it.taskId == "__test__" }.forEach { cancelAlarmPendingIntent(context, it.reminderId) }
       val remaining = all.filterNot { it.taskId == "__test__" }.toMutableList()
@@ -221,7 +253,7 @@ object TaskReminderScheduler {
   }
 
   fun cancelForTask(context: Context, taskId: String) {
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       val toCancel = all.filter { it.taskId == taskId }
       toCancel.forEach { cancelAlarmPendingIntent(context, it.reminderId) }
@@ -234,7 +266,7 @@ object TaskReminderScheduler {
   }
 
   fun cancelAll(context: Context) {
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       all.forEach {
         cancelAlarmPendingIntent(context, it.reminderId)
@@ -256,7 +288,7 @@ object TaskReminderScheduler {
   fun rescheduleAllPending(context: Context) {
     ensureReminderChannels(context)
     val dueNowToFire = mutableListOf<ScheduledReminder>()
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       if (all.isEmpty()) return
       val now = System.currentTimeMillis()
@@ -277,7 +309,7 @@ object TaskReminderScheduler {
       }
       writeAllLocked(context, keep)
     }
-    dueNowToFire.forEach { postReminderNotification(context, it) }
+    deliverLatest(context, dueNowToFire)
   }
 
   /**
@@ -289,7 +321,7 @@ object TaskReminderScheduler {
     val dueNow = mutableListOf<ScheduledReminder>()
     var nextTriggerMs: Long? = null
 
-    synchronized(ioLock) {
+    withStoreLock(context) {
       val all = readAllLocked(context)
       if (all.isEmpty()) return null
       val now = System.currentTimeMillis()
@@ -315,7 +347,7 @@ object TaskReminderScheduler {
       }
     }
 
-    dueNow.forEach { postReminderNotification(context, it) }
+    deliverLatest(context, dueNow)
     return nextTriggerMs?.let { (it - System.currentTimeMillis()).coerceAtLeast(250L) }
   }
 
@@ -326,10 +358,9 @@ object TaskReminderScheduler {
    */
   fun claimReminderForBroadcast(
     context: Context,
-    reminderId: String,
-    fallback: ScheduledReminder?
+    reminderId: String
   ): ScheduledReminder? {
-    synchronized(ioLock) {
+    withStoreLock(context) {
       if (reminderId.isNotBlank() && isAlreadyFiredLocked(context, reminderId)) {
         return null
       }
@@ -340,10 +371,7 @@ object TaskReminderScheduler {
         markFiredIfNewLocked(context, reminderId)
         return match
       }
-      // Not in store: only fire fallback if not previously fired (protects against disk hiccup)
-      if (fallback != null && (reminderId.isBlank() || markFiredIfNewLocked(context, reminderId))) {
-        return fallback
-      }
+      // A cancelled or replaced alarm may already be in the broadcast queue.
       return null
     }
   }
@@ -362,8 +390,10 @@ object TaskReminderScheduler {
     if (taskId.isBlank() || taskId == "__test__") return
 
     val newDueMs = System.currentTimeMillis() + minutes * 60_000L
+    if (runCatching { OverlayTaskStore(context).applyNotification(taskId, newDueMs) }.isSuccess) return
+    // Old installations may still need the schema migration on first app open.
     val snoozedItem = ScheduledReminder(
-      reminderId = "$taskId::due",
+      reminderId = "$taskId::due::$newDueMs",
       taskId = taskId,
       kind = "due",
       title = dueTitle.ifBlank { "Task due now" },
@@ -375,7 +405,7 @@ object TaskReminderScheduler {
       actionSnooze1hLabel = actionSnooze1hLabel.ifBlank { "Snooze 1h" },
       dueTitle = dueTitle.ifBlank { "Task due now" }
     )
-    scheduleForTask(context, taskId, listOf(snoozedItem))
+    scheduleForTask(context, taskId, listOf(snoozedItem), snoozed = true)
     enqueuePendingAction(context, "snooze", taskId, newDueMs)
     BubbleOverlayState.emitBridgeEvent(context, "notification_action") {
       putExtra("notifAction", "snooze")
@@ -388,6 +418,7 @@ object TaskReminderScheduler {
     cancelForTask(context, taskId)
     if (taskId.isBlank() || taskId == "__test__") return
 
+    if (runCatching { OverlayTaskStore(context).applyNotification(taskId, null) }.isSuccess) return
     enqueuePendingAction(context, "done", taskId, 0L)
     BubbleOverlayState.emitBridgeEvent(context, "notification_action") {
       putExtra("notifAction", "done")
@@ -396,7 +427,26 @@ object TaskReminderScheduler {
     }
   }
 
-  fun postReminderNotification(context: Context, reminder: ScheduledReminder) {
+  private fun deliverLatest(context: Context, items: List<ScheduledReminder>) {
+    items.groupBy { it.taskId }.values.forEach { group ->
+      postReminderNotification(context, group.maxBy { it.triggerAtMs })
+    }
+  }
+
+  fun acknowledge(context: Context, taskId: String, dueAtMs: Long = 0) {
+    withStoreLock(context) {
+      val all = readAllLocked(context)
+      val repeats = all.filter { it.taskId == taskId && it.kind in listOf("repeat", "final") &&
+        (dueAtMs == 0L || it.dueAtMs == dueAtMs) }
+      repeats.forEach { cancelAlarmPendingIntent(context, it.reminderId) }
+      if (repeats.isNotEmpty()) writeAllLocked(context, all - repeats.toSet())
+    }
+    dismissNotificationForTask(context, taskId)
+    notifyOverlayRemindersChanged(context)
+  }
+
+  internal fun postReminderNotification(context: Context, reminder: ScheduledReminder,
+                               preview: Boolean = false, override: AlertProfile? = null) {
     ensureReminderChannels(context)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val granted = ContextCompat.checkSelfPermission(
@@ -410,10 +460,18 @@ object TaskReminderScheduler {
     }
 
     val notifId = notificationIdForTask(reminder.taskId)
-    val channelId = if (reminder.channelId == CHANNEL_UPCOMING) CHANNEL_UPCOMING else CHANNEL_DUE
+    val prefs = override ?: profile(context, reminder.taskId)
+    if (prefs.closed || (prefs.due != null && reminder.dueAtMs != 0L && prefs.due != reminder.dueAtMs)) return
+    val early = reminder.kind == "upcoming" || reminder.kind == "near"
+    if (early && reminder.dueAtMs in 1..System.currentTimeMillis()) return
+    if (!prefs.escalates && reminder.kind in listOf("near", "repeat", "final")) return
+    val channelId = ReminderAudio.channel(context, prefs, reminder.kind)
+    val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(channelId)
+    if (channel == null || channel.importance == NotificationManager.IMPORTANCE_NONE ||
+      !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
     // Tap notification body -> open Bubble AI straight to this task (or main Tasks tab for test)
-    val openUri = if (reminder.taskId.isNotBlank() && reminder.taskId != "__test__") {
+    val openUri = if (reminder.kind != "test" && reminder.taskId.isNotBlank() && reminder.taskId != "__test__") {
       Uri.parse("bubbleai:///?editTaskId=${Uri.encode(reminder.taskId)}")
     } else {
       Uri.parse("bubbleai:///")
@@ -437,13 +495,18 @@ object TaskReminderScheduler {
       .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.body))
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_REMINDER)
-      .setDefaults(NotificationCompat.DEFAULT_ALL)
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setOnlyAlertOnce(false)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
       .setContentIntent(contentPi)
 
+    if (!early) {
+      builder.setDeleteIntent(buildActionPendingIntent(context,
+        TaskReminderReceiver.ACTION_DISMISS, reminder, notifId + 4))
+    }
+    if (preview) builder.setTimeoutAfter(4500L)
     // Interactive actions directly handled by :overlay even when main app is closed
-    if (reminder.taskId.isNotBlank() && reminder.taskId != "__test__") {
+    if (reminder.kind != "test" && reminder.taskId.isNotBlank() && reminder.taskId != "__test__") {
       builder.addAction(
         0,
         reminder.actionDoneLabel.ifBlank { "Mark done" },
@@ -478,6 +541,9 @@ object TaskReminderScheduler {
 
     try {
       NotificationManagerCompat.from(context).notify(NOTIF_TAG, notifId, builder.build())
+      if (!early) ReminderPresentation.show(context.applicationContext, reminder, prefs,
+        canSpeak = channel.sound != null && channel.importance >= NotificationManager.IMPORTANCE_DEFAULT,
+        preview = preview)
       Log.i(TAG, "Posted reminder notification id=$notifId taskId=${reminder.taskId} kind=${reminder.kind}")
     } catch (e: SecurityException) {
       Log.w(TAG, "SecurityException posting notification", e)
@@ -488,12 +554,13 @@ object TaskReminderScheduler {
 
   fun dismissNotificationForTask(context: Context, taskId: String) {
     try {
+      ReminderPresentation.dismiss(context, taskId)
       NotificationManagerCompat.from(context).cancel(NOTIF_TAG, notificationIdForTask(taskId))
     } catch (_: Exception) {
     }
   }
 
-  private fun buildActionPendingIntent(
+  internal fun buildActionPendingIntent(
     context: Context,
     action: String,
     reminder: ScheduledReminder,
@@ -502,6 +569,7 @@ object TaskReminderScheduler {
     val intent = Intent(context.applicationContext, TaskReminderReceiver::class.java).apply {
       this.action = action
       data = Uri.parse("bubbleai-notif-action://${Uri.encode(reminder.taskId)}/$action")
+      putExtra(TaskReminderReceiver.EXTRA_DUE_AT, reminder.dueAtMs)
       putExtra(TaskReminderReceiver.EXTRA_TASK_ID, reminder.taskId)
       putExtra(TaskReminderReceiver.EXTRA_BODY, reminder.body)
       putExtra(TaskReminderReceiver.EXTRA_DUE_TITLE, reminder.dueTitle)
@@ -517,7 +585,7 @@ object TaskReminderScheduler {
     )
   }
 
-  private fun registerAlarm(context: Context, item: ScheduledReminder) {
+  private fun registerAlarm(context: Context, item: ScheduledReminder): Boolean {
     val appCtx = context.applicationContext
     val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     val pi = buildFirePendingIntent(appCtx, item)
@@ -562,10 +630,13 @@ object TaskReminderScheduler {
           pi
         )
       } catch (_: Exception) {
+        return false
       }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to schedule alarm reminderId=${item.reminderId}", e)
+      return false
     }
+    return true
   }
 
   private fun cancelAlarmPendingIntent(context: Context, reminderId: String) {
@@ -629,7 +700,7 @@ object TaskReminderScheduler {
     action: String,
     taskId: String,
     newDueMs: Long
-  ) = synchronized(ioLock) {
+  ) = withStoreLock(context) {
     try {
       val arr = readPendingActionsLocked(context)
       arr.put(
@@ -645,7 +716,7 @@ object TaskReminderScheduler {
     }
   }
 
-  fun consumePendingActionsJson(context: Context): String = synchronized(ioLock) {
+  fun consumePendingActionsJson(context: Context): String = withStoreLock(context) {
     val arr = readPendingActionsLocked(context)
     if (arr.length() > 0) {
       writePendingActionsLocked(context, JSONArray())
@@ -740,7 +811,7 @@ object TaskReminderScheduler {
     }
   }
 
-  private fun writeAllLocked(context: Context, items: List<ScheduledReminder>) {
+  private fun writeAllLocked(context: Context, items: List<ScheduledReminder>): Boolean {
     try {
       val file = remindersFile(context)
       val tmp = File(file.parentFile, "$REMINDERS_FILE.tmp")
@@ -751,7 +822,9 @@ object TaskReminderScheduler {
         file.writeText(arr.toString())
         tmp.delete()
       }
+      return true
     } catch (_: Exception) {
+      return false
     }
   }
 
@@ -767,6 +840,7 @@ object TaskReminderScheduler {
     put("actionSnooze15Label", item.actionSnooze15Label)
     put("actionSnooze1hLabel", item.actionSnooze1hLabel)
     put("dueTitle", item.dueTitle)
+    put("dueAtMs", item.dueAtMs)
   }
 
   private fun fromJson(obj: JSONObject): ScheduledReminder? {
@@ -785,7 +859,8 @@ object TaskReminderScheduler {
       actionDoneLabel = obj.optString("actionDoneLabel", "Mark done"),
       actionSnooze15Label = obj.optString("actionSnooze15Label", "Snooze 15m"),
       actionSnooze1hLabel = obj.optString("actionSnooze1hLabel", "Snooze 1h"),
-      dueTitle = obj.optString("dueTitle", "Task due now")
+      dueTitle = obj.optString("dueTitle", "Task due now"),
+      dueAtMs = obj.optLong("dueAtMs", 0L)
     )
   }
 }

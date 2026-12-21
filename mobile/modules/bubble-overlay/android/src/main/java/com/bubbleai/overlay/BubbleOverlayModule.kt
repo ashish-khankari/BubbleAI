@@ -26,6 +26,21 @@ class BubbleOverlayModule : Module() {
     get() = appContext.reactContext
       ?: throw IllegalStateException("React context unavailable")
 
+  private var voice: BubbleSpeechController? = null
+
+  private fun createVoiceController() = BubbleSpeechController(
+    reactContext.applicationContext, object : BubbleSpeechController.Callbacks {
+      override fun onReady() = sendEvent("onVoiceCapture", mapOf("type" to "ready"))
+      override fun onProcessing() = sendEvent("onVoiceCapture", mapOf("type" to "processing"))
+      override fun onRmsChanged(rmsdB: Float) = sendEvent("onVoiceCapture",
+        mapOf("type" to "level", "value" to rmsdB.toDouble()))
+      override fun onFinalTranscript(text: String, result: String) = sendEvent("onVoiceCapture",
+        mapOf("type" to "result", "transcript" to text, "result" to result))
+      override fun onError(code: String, userMessage: String) = sendEvent("onVoiceCapture",
+        mapOf("type" to "error", "code" to code, "message" to userMessage))
+    }
+  )
+
   private var bridgeReceiver: BroadcastReceiver? = null
   private var receiverContext: Context? = null
 
@@ -43,41 +58,8 @@ class BubbleOverlayModule : Module() {
             if (isOrderedBroadcast) resultCode = android.app.Activity.RESULT_OK
           }
 
-          "transcript" -> {
-            // Only claim the transcript if React Native JS is actually live in this process;
-            // otherwise leave RESULT_CANCELED so :overlay immediately runs headless capture.
-            if (!appContext.hasActiveReactInstance) {
-              return
-            }
-            val transcript = intent.getStringExtra("transcript").orEmpty()
-            val tapMs = intent.getLongExtra("tapTimestampMs", System.currentTimeMillis())
-            val language = intent.getStringExtra("language") ?: "en-IN"
-            sendEvent(
-              "onTranscriptReady",
-              mapOf(
-                "transcript" to transcript,
-                "tapTimestampMs" to tapMs.toDouble(),
-                "language" to language
-              )
-            )
-            // Acknowledge so :overlay knows React Native is alive and handling this capture
-            if (isOrderedBroadcast) resultCode = android.app.Activity.RESULT_OK
-          }
-
-          "action" -> {
-            val action = intent.getStringExtra("action").orEmpty()
-            val confirmationId = intent.getStringExtra("confirmationId").orEmpty()
-            val taskId = intent.getStringExtra("taskId").orEmpty()
-            sendEvent(
-              "onOverlayAction",
-              mapOf(
-                "action" to action,
-                "confirmationId" to confirmationId,
-                "taskId" to taskId
-              )
-            )
-            if (isOrderedBroadcast) resultCode = android.app.Activity.RESULT_OK
-          }
+          "tasks_changed" -> sendEvent("onOverlayTasksChanged",
+            mapOf("recentTaskId" to intent.getStringExtra("recentTaskId").orEmpty()))
 
           "state" -> {
             val running = intent.getBooleanExtra("running", false)
@@ -144,9 +126,9 @@ class BubbleOverlayModule : Module() {
     Name("BubbleOverlay")
 
     Events(
+      "onVoiceCapture",
       "onBubbleOpened",
-      "onTranscriptReady",
-      "onOverlayAction",
+      "onOverlayTasksChanged",
       "onBubbleStateChanged",
       "onSpeechError",
       "onNotificationAction"
@@ -156,9 +138,38 @@ class BubbleOverlayModule : Module() {
       registerBridgeReceiver()
     }
 
+    // Restore before JS boot, permission checks and the reminder resync loop finish.
+    OnActivityEntersForeground {
+      val ctx = appContext.reactContext
+      if (ctx != null && BubbleOverlayState.isEnabled(ctx) &&
+          BubbleOverlayState.isVisiblePref(ctx) && Settings.canDrawOverlays(ctx)) {
+        runCatching {
+          ContextCompat.startForegroundService(ctx, Intent(ctx, BubbleOverlayService::class.java).apply {
+            action = BubbleOverlayService.ACTION_REFRESH
+          })
+        }
+      }
+    }
+
     OnDestroy {
+      voice?.cancel()
       unregisterBridgeReceiver()
     }
+
+    AsyncFunction("voiceEnabled") { VoiceSettings.read(reactContext) != null }
+
+    AsyncFunction("configureVoice") { json: String ->
+      if (json.isEmpty()) voice?.cancel()
+      VoiceSettings.configure(reactContext, json)
+    }
+
+    AsyncFunction("startVoice") { language: String ->
+      voice?.cancel()
+      voice = createVoiceController().also { it.startListening(language) }
+    }
+
+    AsyncFunction("finishVoice") { voice?.stopAndFinalize() }
+    AsyncFunction("cancelVoice") { voice?.cancel() }
 
     AsyncFunction("hasOverlayPermission") {
       Settings.canDrawOverlays(reactContext)
@@ -330,22 +341,6 @@ class BubbleOverlayModule : Module() {
       BubbleOverlayState.setHintPhrases(reactContext, hints)
     }
 
-    AsyncFunction("showOverlayCard") { payloadJson: String ->
-      BubbleOverlayState.emitOverlayCommand(
-        reactContext,
-        BubbleOverlayService.ACTION_SHOW_CARD
-      ) {
-        putExtra(BubbleOverlayService.EXTRA_CARD_JSON, payloadJson)
-      }
-    }
-
-    AsyncFunction("dismissOverlayCard") {
-      BubbleOverlayState.emitOverlayCommand(
-        reactContext,
-        BubbleOverlayService.ACTION_DISMISS_CARD
-      )
-    }
-
     AsyncFunction("consumePendingCaptures") {
       BubbleOverlayState.consumeHeadlessCapturesJson(reactContext)
     }
@@ -360,6 +355,19 @@ class BubbleOverlayModule : Module() {
 
     AsyncFunction("openExactAlarmSettings") {
       TaskReminderScheduler.openExactAlarmSettings(reactContext)
+    }
+
+    AsyncFunction("alertDiagnostics") { promise: expo.modules.kotlin.Promise ->
+      ReminderAudio.diagnostics(reactContext) { promise.resolve(it) }
+    }
+    AsyncFunction("previewAlert") { tone: String, mode: String ->
+      ReminderAudio.preview(reactContext, tone, mode)
+    }
+    AsyncFunction("openAlertSettings") { tone: String, mode: String ->
+      ReminderAudio.openSettings(reactContext, tone, mode)
+    }
+    AsyncFunction("acknowledgeReminder") { taskId: String ->
+      TaskReminderScheduler.acknowledge(reactContext, taskId)
     }
 
     AsyncFunction("scheduleTaskReminders") { taskId: String, remindersJson: String ->

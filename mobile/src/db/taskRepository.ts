@@ -52,6 +52,8 @@ interface TaskRow {
   notes: string | null;
   raw_transcript: string | null;
   needs_review: number;
+  alert_mode: Task["alertMode"];
+  reminder_minutes_before: number | null;
   notification_id: string | null;
   created_at: string;
   updated_at: string;
@@ -69,6 +71,8 @@ function rowToTask(row: TaskRow): Task {
     recurrence: normalizeRecurrence(row.recurrence),
     notes: row.notes,
     rawTranscript: row.raw_transcript,
+    alertMode: row.alert_mode,
+    reminderMinutesBefore: row.reminder_minutes_before,
     needsReview: row.needs_review === 1,
     notificationId: row.notification_id,
     createdAt: row.created_at,
@@ -98,20 +102,12 @@ export async function listOpenTaskRefs(limit = 50): Promise<OpenTaskRef[]> {
     status: StoredTaskStatus;
   }>(
     `SELECT id, title, due, status FROM tasks
-     WHERE status IN ('pending', 'in_progress')
+     WHERE needs_review = 0 AND status IN ('pending', 'in_progress')
      ORDER BY updated_at DESC
      LIMIT ?`,
     [Math.min(limit, 50)]
   );
   return rows;
-}
-
-export async function listNeedsReviewTasks(): Promise<Task[]> {
-  const db = await getDatabase();
-  const rows = await db.getAllAsync<TaskRow>(
-    "SELECT * FROM tasks WHERE needs_review = 1 AND status != 'completed' ORDER BY created_at ASC"
-  );
-  return rows.map(rowToTask);
 }
 
 export async function getTaskById(id: string): Promise<Task | null> {
@@ -132,6 +128,8 @@ export async function createTask(input: {
   recurrence?: TaskRecurrence;
   notes?: string | null;
   rawTranscript?: string | null;
+  alertMode?: Task["alertMode"];
+  reminderMinutesBefore?: number | null;
   needsReview?: boolean;
   notificationId?: string | null;
   status?: StoredTaskStatus;
@@ -147,8 +145,8 @@ export async function createTask(input: {
   await db.runAsync(
     `INSERT INTO tasks (
       id, title, status, due, priority, category, recurrence, notes, raw_transcript,
-      needs_review, notification_id, created_at, updated_at, completed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      needs_review, notification_id, created_at, updated_at, completed_at, reminder_minutes_before, alert_mode
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.title.trim().slice(0, 120),
@@ -164,6 +162,8 @@ export async function createTask(input: {
       nowIso,
       nowIso,
       status === "completed" ? nowIso : null,
+      input.reminderMinutesBefore ?? null,
+      input.alertMode ?? null,
     ]
   );
 
@@ -177,6 +177,8 @@ export async function createTask(input: {
     recurrence,
     notes: input.notes ?? null,
     rawTranscript: input.rawTranscript ?? null,
+    alertMode: input.alertMode ?? null,
+    reminderMinutesBefore: input.reminderMinutesBefore ?? null,
     needsReview: Boolean(input.needsReview),
     notificationId: input.notificationId ?? null,
     createdAt: nowIso,
@@ -190,8 +192,8 @@ export async function restoreTaskSnapshot(task: Task): Promise<void> {
   await db.runAsync(
     `INSERT OR REPLACE INTO tasks (
       id, title, status, due, priority, category, recurrence, notes, raw_transcript,
-      needs_review, notification_id, created_at, updated_at, completed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      needs_review, notification_id, created_at, updated_at, completed_at, reminder_minutes_before, alert_mode
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.title,
@@ -207,6 +209,8 @@ export async function restoreTaskSnapshot(task: Task): Promise<void> {
       task.createdAt,
       task.updatedAt,
       task.completedAt,
+      task.reminderMinutesBefore ?? null,
+      task.alertMode ?? null,
     ]
   );
 }
@@ -222,6 +226,8 @@ export async function updateTask(
     recurrence: TaskRecurrence;
     notes: string | null;
     rawTranscript: string | null;
+    alertMode: Task["alertMode"];
+    reminderMinutesBefore: number | null;
     needsReview: boolean;
     notificationId: string | null;
   }>
@@ -258,6 +264,9 @@ export async function updateTask(
       patch.rawTranscript !== undefined
         ? patch.rawTranscript
         : existing.rawTranscript,
+    alertMode: patch.alertMode === undefined ? existing.alertMode : patch.alertMode,
+    reminderMinutesBefore: patch.reminderMinutesBefore === undefined
+      ? existing.reminderMinutesBefore : patch.reminderMinutesBefore,
     needsReview:
       patch.needsReview !== undefined
         ? patch.needsReview
@@ -289,7 +298,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   onboardingCompleted: false,
   consentAccepted: false,
   bubbleEnabled: false,
-  language: "en-IN",
+  language: "mixed",
   uiLanguage: "auto",
   reminderLeadMinutes: 15,
   timezone: "Asia/Kolkata",
@@ -305,6 +314,7 @@ export async function loadSettings(): Promise<AppSettings> {
   const parsedLead = rawLead !== undefined ? Number(rawLead) : DEFAULT_SETTINGS.reminderLeadMinutes;
   return {
     onboardingCompleted: map.get("onboardingCompleted") === "true",
+    guestRequested: map.get("guestRequested") === "true",
     consentAccepted: map.get("consentAccepted") === "true",
     bubbleEnabled: map.get("bubbleEnabled") === "true",
     language:
@@ -313,8 +323,14 @@ export async function loadSettings(): Promise<AppSettings> {
     uiLanguage:
       (map.get("uiLanguage") as AppSettings["uiLanguage"] | undefined) ??
       DEFAULT_SETTINGS.uiLanguage,
+    alertMode: (map.get("alertMode") as AppSettings["alertMode"]) ?? "smart",
+    alertTone: (map.get("alertTone") as AppSettings["alertTone"]) ?? "sunrise",
+    progressiveAlerts: map.get("progressiveAlerts") !== "false",
+    reminderCards: map.get("reminderCards") !== "false",
+    announcementLanguage: (map.get("announcementLanguage") as AppSettings["announcementLanguage"]) ?? "auto",
     reminderLeadMinutes: Number.isFinite(parsedLead) ? parsedLead : DEFAULT_SETTINGS.reminderLeadMinutes,
     timezone: map.get("timezone") ?? DEFAULT_SETTINGS.timezone,
+    skyLocation: map.get("skyLocation") ?? "",
   };
 }
 

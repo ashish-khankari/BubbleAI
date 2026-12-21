@@ -290,7 +290,7 @@ function parseExplicitTime(
   ) {
     const isMorning = /\b(morning|subah|sakali|savere)\b|सुबह|सकाळी/i.test(lower);
     const isEveningOrNight =
-      /\b(evening|night|tonight|shaam|sham|raat|ratri|sandhyakali|afternoon|dopahar)\b|शाम|संध्याकाळी|रात|रात्री/i.test(
+      /\b(evening|night|tonight|shaam|sham|raat|ratri|sandhyakali|afternoon|dopahar|dupari)\b|शाम|संध्याकाळी|रात|दोपहर|दुपारी/i.test(
         lower
       );
     if (isEveningOrNight && hour >= 1 && hour <= 11) {
@@ -877,7 +877,7 @@ export function parseNaturalDueDate(
   }
 
   // 5. Tomorrow ("tomorrow", "kal", "udya", "कल", "उद्या")
-  if (/\b(tomorrow|kal|udya)\b|कल|उद्या/i.test(lower)) {
+  if (/\b(tomorrow|kal|udya)\b|(?:^|\s)(?:कल|उद्या)(?=\s|$|[,.!?])/i.test(lower)) {
     const explicit = parseExplicitTime(working);
     const hour = explicit
       ? explicit.hour
@@ -897,7 +897,7 @@ export function parseNaturalDueDate(
       timezone
     );
     working = working.replace(
-      /(?:\b(?:on|for|by)\s+)?\b(tomorrow|kal|udya|morning|evening|night|afternoon|subah|shaam|sham|raat|sakali|sandhyakali|ratri|ko)\b|कल|उद्या|सुबह|सकाळी|शाम|संध्याकाळी/gi,
+      /(?:\b(?:on|for|by)\s+)?\b(tomorrow|kal|udya|morning|evening|night|afternoon|subah|shaam|sham|raat|sakali|sandhyakali|ratri|dupari|dopahar)\b|(?:^|\s)(?:कल|उद्या|सुबह|सकाळी|शाम|संध्याकाळी|रात्री|रात|दुपारी|दोपहर)(?:\s+को)?(?=\s|$|[,.!?])/gi,
       ""
     );
     if (explicit) working = working.replace(explicit.matched, "");
@@ -954,7 +954,7 @@ export function parseNaturalDueDate(
     };
   }
 
-  if (/\b(today|aaj)\b|आज/i.test(lower)) {
+  if (/\b(today|aaj)\b|(?:^|\s)आज(?=\s|$|[,.!?])/i.test(lower)) {
     const explicit = parseExplicitTime(working);
     const target = makeWallClockDate(
       parts.year,
@@ -964,7 +964,7 @@ export function parseNaturalDueDate(
       explicit ? explicit.minute : 0,
       timezone
     );
-    working = working.replace(/(?:\b(?:for|by|on)\s+)?\b(today|aaj)\b|आज/gi, "");
+    working = working.replace(/(?:\b(?:for|by|on)\s+)?\b(today|aaj|morning|sakali|subah|dupari|dopahar)\b|(?:^|\s)(?:आज|सुबह|सकाळी|दुपारी|दोपहर)(?=\s|$|[,.!?])/gi, "");
     if (explicit) working = working.replace(explicit.matched, "");
     return {
       dueIso: formatIsoWithOffset(target, timezone),

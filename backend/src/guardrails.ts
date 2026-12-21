@@ -209,6 +209,7 @@ export function validateAndSanitizeModelOutput(
 
   // Enforce create_task invariants
   if (data.intent === "create_task") {
+    if (data.needs_clarification || data.target) return {ok:false,error:"ambiguous_creation"};
     if (data.tasks.length === 0 || data.tasks.length > MAX_TASKS_PER_REQUEST) {
       return { ok: false, error: "invalid_task_count" };
     }
@@ -241,6 +242,9 @@ export function validateAndSanitizeModelOutput(
           return { ok: false, error: "due_in_past" };
         }
       }
+      if (task.reminder_minutes_before != null && !task.due) {
+        return {ok:false, error:"advance_alert_without_due"};
+      }
       const dedupeKey = `${cleanTitle.toLowerCase()}::${task.due ?? ""}`;
       if (seenTitles.has(dedupeKey)) continue;
       seenTitles.add(dedupeKey);
@@ -269,9 +273,17 @@ export function validateAndSanitizeModelOutput(
 
   // Remaining intents target an existing task: update_status | reschedule | delete_task
   // Strictly verify any referenced task_id exists in open_tasks; otherwise REJECT.
-  const validCandidates = (data.candidate_task_ids ?? []).filter((id) =>
-    openTaskIds.has(id)
-  );
+  const validCandidates = [...new Set(data.candidate_task_ids ?? [])].filter(id => openTaskIds.has(id));
+  if (data.needs_clarification && validCandidates.length < 2) {
+    return {ok:false, error:"invalid_clarification_candidates"};
+  }
+
+  if (data.needs_clarification) {
+    return {ok:true,data:{
+      intent:data.intent, tasks:[], reject_reason:null, target:null, confidence:data.confidence,
+      needs_clarification:true,candidate_task_ids:validCandidates,
+    }};
+  }
 
   if (data.target !== null) {
     if (!openTaskIds.has(data.target.task_id)) {
@@ -314,22 +326,6 @@ export function validateAndSanitizeModelOutput(
         ...(validCandidates.length > 0
           ? { candidate_task_ids: validCandidates }
           : {}),
-      },
-    };
-  }
-
-  // target is null: only valid if needs_clarification is true AND there are >= 1 valid candidates (or open tasks)
-  if (data.needs_clarification && validCandidates.length >= 2) {
-    return {
-      ok: true,
-      data: {
-        intent: data.intent,
-        reject_reason: null,
-        tasks: [],
-        target: null,
-        confidence: data.confidence,
-        needs_clarification: true,
-        candidate_task_ids: validCandidates,
       },
     };
   }

@@ -10,19 +10,20 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
+import { SkyHeader, SkyAction } from "../../src/components/SkyHeader";
+import { dailyDeck } from "../../src/domain/dailyDeck";
+import { VoicePalette } from "../../src/components/VoiceStudio";
 import { COLORS, RADII, SPACING } from "../../src/constants/theme";
 import {
-  formatCountdownLabel,
-  formatDueLabel,
   getWallClockParts,
 } from "../../src/domain/dateParser";
 import {
   ALL_TASK_CATEGORIES,
-  CATEGORY_META,
-  RECURRENCE_LABELS,
+  categoryLabel,
+  recurrenceLabel,
 } from "../../src/domain/recurrence";
 import type { TaskCategory } from "../../src/types";
 import { TaskRow } from "../../src/components/TaskRow";
@@ -49,7 +50,6 @@ export default function TaskListScreen() {
     ready,
     clockTick,
     tasks,
-    nearDueTasks,
     sections,
     settings,
     uiLocale,
@@ -66,7 +66,6 @@ export default function TaskListScreen() {
     openTaskEditor,
     createManualTask,
     toggleTaskComplete,
-    snoozeTask,
     deleteTaskWithUndo,
     saveTaskEdits,
   } = useApp();
@@ -74,7 +73,14 @@ export default function TaskListScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [filter, setFilter] = useState<FilterKey>("all");
+  const { view } = useLocalSearchParams<{view?: string}>();
+  const [filter, setFilter] = useState<FilterKey>(view === "done" ? "done" : "all");
+  useEffect(() => {
+    setFilter(view === "done" ? "done" : "all");
+    setSelectedDayKey(null);
+    setSearchOpen(false);
+    setSearchQuery("");
+  }, [view]);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
 
@@ -85,6 +91,7 @@ export default function TaskListScreen() {
       uiLocale === "hi" ? "hi-IN" : uiLocale === "mr" ? "mr-IN" : "en-IN";
     try {
       return new Intl.DateTimeFormat(loc, {
+        timeZone: settings.timezone,
         weekday: "short",
         day: "numeric",
         month: "short",
@@ -94,7 +101,7 @@ export default function TaskListScreen() {
     } catch {
       return "";
     }
-  }, [now, uiLocale]);
+  }, [now, uiLocale, settings.timezone]);
 
   // 7-day interactive week ribbon (yesterday + today + next 5 days)
   const weekRibbon = useMemo(() => {
@@ -149,37 +156,10 @@ export default function TaskListScreen() {
     return days;
   }, [now, settings.timezone, tasks, uiLocale]);
 
-  // Hero "Up Next" task: imminent near-due first, else soonest overdue, else next open task due today
-  const heroTask = useMemo(() => {
-    if (nearDueTasks.length > 0) {
-      return { task: nearDueTasks[0], tone: "imminent" as const };
-    }
-    const staleOpen = tasks
-      .filter((item) => item.status !== "completed" && item.isStale)
-      .sort((a, b) => Date.parse(a.due ?? "") - Date.parse(b.due ?? ""));
-    if (staleOpen.length > 0) {
-      return { task: staleOpen[0], tone: "overdue" as const };
-    }
-    const todayP = getWallClockParts(now, settings.timezone);
-    const todayStr = dayKey(todayP.year, todayP.month, todayP.day);
-    const todayDue = tasks
-      .filter((item) => {
-        if (item.status === "completed" || !item.due) return false;
-        const p = getWallClockParts(new Date(item.due), settings.timezone);
-        return dayKey(p.year, p.month, p.day) === todayStr;
-      })
-      .sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!));
-    if (todayDue.length > 0) {
-      return { task: todayDue[0], tone: "next" as const };
-    }
-    return null;
-  }, [nearDueTasks, tasks, now, settings.timezone]);
-
-  const showHeroCard =
-    Boolean(heroTask) &&
-    filter === "all" &&
-    !selectedDayKey &&
-    !searchQuery.trim();
+  const [expanded,setExpanded] = useState(false);
+  const [showWeek,setShowWeek] = useState(false);
+  const [burst,setBurst] = useState(0);
+  const progress = useMemo(() => dailyDeck(tasks,now,settings.timezone),[tasks,now,settings.timezone]);
 
   const sectionLabels = useMemo<Record<string, string>>(
     () => ({
@@ -194,7 +174,6 @@ export default function TaskListScreen() {
 
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const excludeHeroId = showHeroCard ? heroTask?.task.id ?? null : null;
     const activeCat = filter.startsWith("cat:")
       ? (filter.slice(4) as TaskCategory)
       : null;
@@ -210,7 +189,6 @@ export default function TaskListScreen() {
       .map((sec) => ({
         ...sec,
         data: sec.data.filter((item) => {
-          if (excludeHeroId && item.id === excludeHeroId) return false;
           if (filter === "high" && item.priority !== "high") return false;
           if (filter === "recurring" && item.recurrence === "none") return false;
           if (activeCat && item.category !== activeCat) return false;
@@ -224,9 +202,10 @@ export default function TaskListScreen() {
             item.title.toLowerCase().includes(q) ||
             (item.notes ?? "").toLowerCase().includes(q) ||
             (item.rawTranscript ?? "").toLowerCase().includes(q) ||
-            (CATEGORY_META[item.category]?.label ?? "").toLowerCase().includes(q) ||
+            categoryLabel(item.category,uiLocale).toLowerCase().includes(q) ||
+            categoryLabel(item.category,"en").toLowerCase().includes(q) ||
             (item.recurrence !== "none" &&
-              RECURRENCE_LABELS[item.recurrence].toLowerCase().includes(q))
+              [uiLocale,"en" as const].some(locale => recurrenceLabel(item.recurrence,locale).toLowerCase().includes(q)))
           );
         }),
       }))
@@ -236,9 +215,8 @@ export default function TaskListScreen() {
     filter,
     searchQuery,
     selectedDayKey,
+    uiLocale,
     settings.timezone,
-    showHeroCard,
-    heroTask,
   ]);
 
   const dynamicFilterExtras = useMemo(() => {
@@ -273,29 +251,22 @@ export default function TaskListScreen() {
     { key: "all", label: t.filterAll },
     { key: "today", label: t.filterToday },
     { key: "upcoming", label: t.filterUpcoming },
+    { key: "done", label: t.filterDone },
     { key: "stale", label: t.filterOverdue },
     { key: "high", label: t.filterHigh },
     ...(dynamicFilterExtras.hasRecurring
-      ? [{ key: "recurring" as FilterKey, label: "↻ Repeating" }]
+      ? [{ key: "recurring" as FilterKey, label: {en:"↻ Repeating",hi:"↻ दोहराएँ",mr:"↻ पुन्हा होणारी"}[uiLocale] }]
       : []),
     ...dynamicFilterExtras.activeCategories.map((cat) => ({
       key: `cat:${cat}` as FilterKey,
-      label: CATEGORY_META[cat].label,
+      label: categoryLabel(cat,uiLocale),
     })),
-    { key: "done", label: t.filterDone },
   ];
 
-  const renderHeroHeader = () => {
-    const heroCountdown = heroTask
-      ? formatCountdownLabel(heroTask.task.due, now, uiLocale)
-      : null;
-    const heroDueFormatted = heroTask
-      ? formatDueLabel(heroTask.task.due, now, settings.timezone, uiLocale)
-      : "";
-
+  const renderTools = () => {
     return (
       <View style={styles.listHeaderWrap}>
-        {/* Interactive 7-Day Week Ribbon */}
+        {showWeek && !searchOpen && (
         <View style={styles.weekRibbon}>
           {weekRibbon.map((day) => {
             const isSelected = selectedDayKey === day.key;
@@ -303,11 +274,15 @@ export default function TaskListScreen() {
             return (
               <Pressable
                 key={day.key}
+                accessibilityRole="button"
+                accessibilityLabel={day.key + " · " + day.taskCount}
+                accessibilityState={{selected:isSelected}}
                 onPress={() => {
                   setSelectedDayKey((prev) => (prev === day.key ? null : day.key));
                 }}
-                style={[
+                style={({pressed}) => [
                   styles.dayPill,
+                  pressed && {transform:[{scale:0.91}]},
                   highlighted && styles.dayPillActive,
                   isSelected && styles.dayPillSelected,
                 ]}
@@ -339,6 +314,8 @@ export default function TaskListScreen() {
             );
           })}
         </View>
+
+        )}
 
         {/* Battery persistence nudge (compact pill) */}
         {bubbleRunning && !batteryUnrestricted && (
@@ -372,143 +349,7 @@ export default function TaskListScreen() {
           </View>
         )}
 
-        {/* Material 3 Expressive Hero "Up Next" Card */}
-        {showHeroCard && heroTask && (
-          <Pressable
-            onPress={() => openTaskEditor(heroTask.task)}
-            style={({ pressed }) => [
-              styles.heroCard,
-              heroTask.tone === "imminent" && styles.heroCardImminent,
-              heroTask.tone === "overdue" && styles.heroCardOverdue,
-              pressed && { opacity: 0.94 },
-            ]}
-          >
-            <View style={styles.heroTopRow}>
-              <View
-                style={[
-                  styles.heroKickerPill,
-                  heroTask.tone === "imminent" && styles.heroKickerPillOnCoral,
-                  heroTask.tone === "overdue" && styles.heroKickerPillOverdue,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.heroPulseDot,
-                    heroTask.tone === "imminent" && {
-                      backgroundColor: COLORS.onAccent,
-                    },
-                    heroTask.tone === "overdue" && {
-                      backgroundColor: COLORS.warning,
-                    },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.heroKickerText,
-                    heroTask.tone === "imminent" && { color: COLORS.onAccent },
-                    heroTask.tone === "overdue" && { color: COLORS.warning },
-                  ]}
-                >
-                  {heroTask.tone === "imminent"
-                    ? (heroCountdown ?? t.dueNow).toUpperCase()
-                    : heroTask.tone === "overdue"
-                    ? t.sectionOverdue.toUpperCase()
-                    : t.nextUp.toUpperCase()}
-                </Text>
-              </View>
-
-              <Text
-                style={[
-                  styles.heroTimeMeta,
-                  heroTask.tone === "imminent" && {
-                    color: COLORS.onAccentMuted,
-                  },
-                ]}
-              >
-                {heroDueFormatted}
-                {heroTask.task.recurrence !== "none"
-                  ? ` · ↻ ${RECURRENCE_LABELS[heroTask.task.recurrence]}`
-                  : ""}
-              </Text>
-            </View>
-
-            <Text
-              style={[
-                styles.heroTitle,
-                heroTask.tone === "imminent" && { color: COLORS.onAccent },
-              ]}
-              numberOfLines={2}
-            >
-              {heroTask.task.title}
-            </Text>
-
-            {heroTask.task.notes && (
-              <Text
-                style={[
-                  styles.heroNotes,
-                  heroTask.tone === "imminent" && {
-                    color: COLORS.onAccentMuted,
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {heroTask.task.notes}
-              </Text>
-            )}
-
-            <View style={styles.heroActions}>
-              <Pressable
-                onPress={() => {
-                  toggleTaskComplete(heroTask.task).catch(() => {});
-                }}
-                style={[
-                  styles.heroPrimaryBtn,
-                  heroTask.tone === "imminent" && styles.heroPrimaryBtnOnCoral,
-                ]}
-              >
-                <AppIcon
-                  name="checkmark"
-                  size={15}
-                  color={
-                    heroTask.tone === "imminent"
-                      ? COLORS.textPrimary
-                      : COLORS.onAccent
-                  }
-                />
-                <Text
-                  style={[
-                    styles.heroPrimaryText,
-                    heroTask.tone === "imminent" && {
-                      color: COLORS.textPrimary,
-                    },
-                  ]}
-                >
-                  {t.markDone}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  snoozeTask(heroTask.task.id, 15).catch(() => {});
-                }}
-                style={[
-                  styles.heroSecondaryBtn,
-                  heroTask.tone === "imminent" &&
-                    styles.heroSecondaryBtnOnCoral,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.heroSecondaryText,
-                    heroTask.tone === "imminent" && { color: COLORS.onAccent },
-                  ]}
-                >
-                  {t.snooze15m}
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        )}
+        {searchOpen && <VoicePalette />}
 
         {/* Compact Search + Expressive Filter Pills */}
         {tasks.length > 0 && (
@@ -539,21 +380,15 @@ export default function TaskListScreen() {
               </View>
             )}
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-              style={styles.filterScroll}
-            >
+            <View style={styles.filterRow}>
               <Pressable
                 onPress={() => {
-                  setSearchOpen((prev) => {
-                    if (prev) setSearchQuery("");
-                    return !prev;
-                  });
+                  setSearchQuery("");
+                  setShowWeek(false);
+                  setSearchOpen(!searchOpen);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Search tasks"
+                accessibilityLabel={t.searchPlaceholder}
                 style={[
                   styles.searchToggleChip,
                   searchOpen && styles.filterChipActive,
@@ -566,6 +401,12 @@ export default function TaskListScreen() {
                 />
               </Pressable>
 
+              <Pressable accessibilityLabel={t.tabSchedule} accessibilityRole="button"
+                accessibilityState={{expanded:showWeek}}
+                onPress={() => {setShowWeek(!showWeek);setSearchOpen(false);setSearchQuery("");}}
+                style={[styles.searchToggleChip,showWeek && styles.filterChipActive]}>
+                <AppIcon name="calendar-outline" size={17} color={showWeek ? COLORS.onAccent : COLORS.textSecondary}/>
+              </Pressable>
               {selectedDayKey && (
                 <Pressable
                   onPress={() => setSelectedDayKey(null)}
@@ -577,12 +418,13 @@ export default function TaskListScreen() {
                 </Pressable>
               )}
 
-              {filterChips.map((chip) => {
+              {filterChips.filter((chip,i)=>expanded || i<3 || chip.key===filter).map((chip) => {
                 const active = filter === chip.key;
                 return (
                   <Pressable
                     key={chip.key}
-                    onPress={() => setFilter(chip.key)}
+                    onPress={() => {setFilter(chip.key);setExpanded(false);}}
+                    accessibilityRole="button" accessibilityState={{selected:active}}
                     style={[
                       styles.filterChip,
                       active && styles.filterChipActive,
@@ -599,7 +441,14 @@ export default function TaskListScreen() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+              <Pressable accessibilityRole="button" accessibilityState={{expanded}}
+                accessibilityLabel={{en:"More filters",hi:"और फ़िल्टर",mr:"आणखी फिल्टर"}[uiLocale]}
+                style={styles.searchToggleChip} onPress={()=>setExpanded(!expanded)}>
+                <View style={{transform:[{rotate:expanded?"-90deg":"90deg"}]}}>
+                  <AppIcon name="chevron-forward" color={COLORS.accent} size={17}/>
+                </View>
+              </Pressable>
+            </View>
           </>
         )}
       </View>
@@ -607,73 +456,17 @@ export default function TaskListScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      {/* Clean Editorial Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.dateKicker}>
-            {dateLine}
-            {isOffline ? ` · ${t.offline.toUpperCase()}` : ""}
-          </Text>
-          <Text style={styles.screenTitle}>{t.tasksTitle}</Text>
-        </View>
-
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => setBubbleEnabled(!bubbleRunning)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: bubbleRunning }}
-            style={({ pressed }) => [
-              styles.floatToggle,
-              bubbleRunning && styles.floatToggleOn,
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <View
-              style={[
-                styles.dot,
-                bubbleRunning ? styles.dotOn : styles.dotOff,
-              ]}
-            />
-            <Text
-              style={[
-                styles.floatToggleText,
-                bubbleRunning && styles.floatToggleTextOn,
-              ]}
-            >
-              {bubbleRunning ? t.floatOn : t.floatOff}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setCreatingTask(true)}
-            accessibilityRole="button"
-            accessibilityLabel={t.newTaskTitle}
-            style={({ pressed }) => [
-              styles.circleBtn,
-              pressed && { opacity: 0.7 },
-            ]}
-          >
-            <AppIcon name="add" size={20} color={COLORS.textPrimary} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push("/settings")}
-            accessibilityRole="button"
-            accessibilityLabel={t.settingsTitle}
-            style={({ pressed }) => [
-              styles.circleBtn,
-              pressed && { opacity: 0.7 },
-            ]}
-          >
-            <AppIcon
-              name="options-outline"
-              size={18}
-              color={COLORS.textSecondary}
-            />
-          </Pressable>
-        </View>
-      </View>
+    <SafeAreaView style={styles.safe} edges={["left","right"]}>
+      <SkyHeader title={t.tasksTitle} caption={dateLine + (isOffline ? " · " + t.offline : "")} celebration={burst}
+        detail={<Pressable accessibilityRole="switch" accessibilityState={{checked:bubbleRunning}}
+          style={styles.floatToggle} onPress={() => setBubbleEnabled(!bubbleRunning)}>
+          <View style={[styles.dot, {backgroundColor:bubbleRunning ? COLORS.success : COLORS.textMuted}]} />
+          <Text style={styles.floatToggleText} numberOfLines={1}>{bubbleRunning ? t.floatOn : t.floatOff}</Text>
+        </Pressable>}
+        actions={<>
+          <SkyAction name="options-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>
+          <SkyAction primary name="add" label={t.newTaskTitle} onPress={() => setCreatingTask(true)}/>
+        </>}/>
 
       {/* Main Content */}
       {tasks.length === 0 ? (
@@ -689,14 +482,14 @@ export default function TaskListScreen() {
             />
           }
         >
-          {renderHeroHeader()}
+          {renderTools()}
           <EmptyState
             bubbleRunning={bubbleRunning}
             onEnableBubble={() => {
               setBubbleEnabled(true).catch(() => {});
             }}
             onTryExample={(exampleText) => {
-              handleSpokenTranscript(exampleText, "in_app", Date.now()).catch(
+              handleSpokenTranscript(exampleText, "in_app", Date.now(), true).catch(
                 () => {}
               );
             }}
@@ -704,17 +497,17 @@ export default function TaskListScreen() {
         </ScrollView>
       ) : (
         <SectionList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           sections={filteredSections}
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
           showsVerticalScrollIndicator={false}
-          ListHeaderComponent={renderHeroHeader}
+          ListHeaderComponent={renderTools()}
           ListEmptyComponent={
-            !showHeroCard ? (
               <View style={styles.noMatchWrap}>
                 <Text style={styles.noMatchText}>{t.noSearchResults}</Text>
               </View>
-            ) : null
           }
           contentContainerStyle={styles.listContent}
           refreshControl={
@@ -745,7 +538,10 @@ export default function TaskListScreen() {
               task={item}
               timezone={settings.timezone}
               onToggleComplete={(taskItem) => {
-                toggleTaskComplete(taskItem).catch(() => {});
+                const last = progress.open.length === 1 && progress.open[0].id === taskItem.id;
+                toggleTaskComplete(taskItem).then(() => {
+                  if (last) setBurst(value => value + 1);
+                }).catch(() => {});
               }}
               onPressEdit={(taskItem) => openTaskEditor(taskItem)}
               onConfirmDelete={(taskItem) => {
@@ -781,86 +577,30 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.md,
-  },
-  dateKicker: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 2,
-  },
-  screenTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 34,
-    fontWeight: "700",
-    letterSpacing: -0.9,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
   floatToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surface,
+    flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:13,
+    backgroundColor:COLORS.bg,borderRadius:22,minHeight:40,maxWidth:"100%",
   },
-  floatToggleOn: {
-    backgroundColor: COLORS.successContainer,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  dotOn: {
-    backgroundColor: COLORS.success,
-  },
-  dotOff: {
-    backgroundColor: COLORS.textMuted,
-  },
-  floatToggleText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  floatToggleTextOn: {
-    color: COLORS.success,
-  },
-  circleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.surface,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  dot:{width:8,height:8,borderRadius:4},
+  floatToggleText:{color:COLORS.textPrimary,fontWeight:"600",fontSize:13,flexShrink:1},
   listHeaderWrap: {
+    paddingTop: 10,
     paddingBottom: SPACING.xs,
   },
   weekRibbon: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: 6,
-    marginBottom: SPACING.lg,
+    gap: 3,
+    padding:4,
+    backgroundColor:COLORS.bgSubtle,
+    borderRadius:22,
+    marginBottom: SPACING.md,
   },
   dayPill: {
     flex: 1,
     alignItems: "center",
-    paddingVertical: 10,
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.surface,
+    paddingVertical: 8,
+    borderRadius: 18,
     gap: 4,
   },
   dayPillActive: {
@@ -941,109 +681,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  heroCard: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.xxl,
-    padding: SPACING.xl,
-    marginBottom: SPACING.lg,
-  },
-  heroCardImminent: {
-    backgroundColor: COLORS.accent,
-  },
-  heroCardOverdue: {
-    backgroundColor: COLORS.warningContainer,
-    borderWidth: 1,
-    borderColor: COLORS.warningSoft,
-  },
-  heroTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: SPACING.md,
-    gap: SPACING.sm,
-  },
-  heroKickerPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.accentContainer,
-  },
-  heroKickerPillOnCoral: {
-    backgroundColor: "rgba(24, 10, 6, 0.14)",
-  },
-  heroKickerPillOverdue: {
-    backgroundColor: COLORS.warningSoft,
-  },
-  heroPulseDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.accent,
-  },
-  heroKickerText: {
-    color: COLORS.accentText,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
-  heroTimeMeta: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  heroTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 23,
-    fontWeight: "700",
-    lineHeight: 29,
-    letterSpacing: -0.4,
-  },
-  heroNotes: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    marginTop: 4,
-  },
-  heroActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: SPACING.lg,
-  },
-  heroPrimaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 18,
-    height: 42,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.accent,
-  },
-  heroPrimaryBtnOnCoral: {
-    backgroundColor: COLORS.onAccent,
-  },
-  heroPrimaryText: {
-    color: COLORS.onAccent,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  heroSecondaryBtn: {
-    paddingHorizontal: 16,
-    height: 42,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceHigh,
-    justifyContent: "center",
-  },
-  heroSecondaryBtnOnCoral: {
-    backgroundColor: "rgba(24, 10, 6, 0.14)",
-  },
-  heroSecondaryText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: "600",
-  },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -1063,19 +700,13 @@ const styles = StyleSheet.create({
   clearSearchBtn: {
     padding: 4,
   },
-  filterScroll: {
-    flexGrow: 0,
-    marginBottom: SPACING.sm,
-  },
   filterRow: {
-    gap: 8,
-    paddingRight: SPACING.md,
-    alignItems: "center",
+    flexDirection:"row", flexWrap:"wrap", gap:7, alignItems:"center", marginBottom:6,
   },
   searchToggleChip: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: COLORS.surface,
     alignItems: "center",
     justifyContent: "center",
@@ -1093,14 +724,14 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   filterChip: {
-    paddingHorizontal: 15,
-    height: 36,
+    paddingHorizontal: 13,
+    minHeight: 40,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surface,
     justifyContent: "center",
   },
   filterChipActive: {
-    backgroundColor: COLORS.textPrimary,
+    backgroundColor: COLORS.accent,
   },
   filterChipText: {
     color: COLORS.textSecondary,
@@ -1113,10 +744,11 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: SPACING.xl,
-    paddingBottom: 132,
+    paddingBottom: 24,
   },
   emptyScroll: {
     flexGrow: 1,
+    paddingBottom:24,
     paddingHorizontal: SPACING.xl,
   },
   noMatchWrap: {
@@ -1135,11 +767,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.sm,
   },
   sectionTitle: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.7,
-    textTransform: "uppercase",
+    color:COLORS.textPrimary, fontSize:18,fontWeight:"700",letterSpacing:-0.35,
   },
   sectionTitleStale: {
     color: COLORS.warning,
@@ -1151,7 +779,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
   },
   sectionCount: {
-    color: COLORS.textMuted,
+    color: COLORS.accentText,
     fontSize: 11,
     fontWeight: "700",
   },

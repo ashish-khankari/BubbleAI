@@ -14,11 +14,9 @@ import * as Crypto from "expo-crypto";
 import {
   BubbleOverlay,
   isBubbleOverlayAvailable,
-  type OverlayCardPayload,
 } from "bubble-overlay";
 import type {
   AppSettings,
-  LanguageMode,
   PendingConfirmation,
   PermissionStatusMap,
   StoredTaskStatus,
@@ -52,11 +50,8 @@ import {
   type TaskSectionData,
 } from "../domain/stale";
 import {
-  formatDueLabel,
   formatIsoWithOffset,
-  getWallClockParts,
 } from "../domain/dateParser";
-import { findMatchingOpenTasks } from "../domain/mockParser";
 import {
   computeNextRecurrenceDue,
   RECURRENCE_LABELS,
@@ -67,7 +62,7 @@ import {
   type ResolvedLocale,
   type TranslationStrings,
 } from "../i18n/translations";
-import { isMockModeEnabled, parseVoiceTranscript } from "../services/aiClient";
+import { isAiUnconfigured, parseVoiceTranscript } from "../services/aiClient";
 import {
   ACTION_MARK_DONE,
   ACTION_SNOOZE_15M,
@@ -76,14 +71,16 @@ import {
   cancelTaskReminder,
   configureNotificationActions,
   hasNotificationPermission,
+  requestNotificationPermission,
   initializeNotificationChannels,
   notifyRejection,
   sendTestTaskNotification,
   syncDailyStaleNudge,
   syncTaskReminder,
 } from "../services/notifications";
-import { processOfflineReviewQueue } from "../services/offlineQueue";
-import { checkMicrophonePermission } from "../services/speechRecognition";
+import { voiceSaveDelay, taskTitleKey, dueDay } from "../domain/voiceSave";
+import { validateClientParseResponse } from "../domain/voiceSchema";
+import { askVoiceConsent, configureVoice, checkMicrophonePermission, requestMicrophonePermission } from "../services/speechRecognition";
 import { REJECT_USER_MESSAGE } from "../constants/theme";
 
 interface AppContextValue {
@@ -99,7 +96,9 @@ interface AppContextValue {
   bubbleRunning: boolean;
   batteryUnrestricted: boolean;
   exactAlarmsAllowed: boolean;
-  isMockMode: boolean;
+  aiUnconfigured: boolean;
+  voiceEnabled: boolean;
+  setVoiceEnabled: (enabled: boolean) => Promise<boolean>;
   isOffline: boolean;
   stats: TesterStats;
   pendingConfirmation: PendingConfirmation | null;
@@ -116,10 +115,12 @@ interface AppContextValue {
   handleSpokenTranscript: (
     transcript: string,
     source: "bubble" | "in_app",
-    tapTimestampMs?: number
+    tapTimestampMs?: number,
+    requireReview?: boolean,
+    audioResult?: string
   ) => Promise<void>;
   commitPendingConfirmation: (
-    confirmationId?: string
+    confirmationId?: string, modes?: Record<number,Task["alertMode"]>
   ) => Promise<Task | null>;
   cancelPendingConfirmation: () => void;
   selectClarificationCandidate: (
@@ -132,6 +133,7 @@ interface AppContextValue {
   createManualTask: (input: {
     title: string;
     due: string | null;
+    alertMode?: Task["alertMode"];
     priority: TaskPriority;
     category?: TaskCategory;
     recurrence?: TaskRecurrence;
@@ -150,6 +152,7 @@ interface AppContextValue {
       title: string;
       status: StoredTaskStatus;
       due: string | null;
+      alertMode?: Task["alertMode"];
       priority: TaskPriority;
       category?: TaskCategory;
       recurrence?: TaskRecurrence;
@@ -165,7 +168,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   onboardingCompleted: false,
   consentAccepted: false,
   bubbleEnabled: false,
-  language: "en-IN",
+  language: "mixed",
   uiLanguage: "auto",
   reminderLeadMinutes: 15,
   timezone: "Asia/Kolkata",
@@ -207,6 +210,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Refs for stable native event callbacks without re-subscribing
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // In-memory only. A follow-up may refer to one recently confirmed, still-open task.
+  const lastVoiceTask = useRef<{id:string; expiresAt:number} | null>(null);
   const pendingRef = useRef(pendingConfirmation);
   pendingRef.current = pendingConfirmation;
   const undoRef = useRef(undoEntry);
@@ -214,7 +219,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedTimestampsRef = useRef<Map<string, number>>(new Map());
 
-  const isMockMode = useMemo(() => isMockModeEnabled(), []);
+  const aiUnconfigured = useMemo(() => isAiUnconfigured(), []);
 
   const uiLocale = useMemo(
     () => resolveUiLocale(settings.uiLanguage, settings.language),
@@ -222,6 +227,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const t = useMemo(() => getTranslations(uiLocale), [uiLocale]);
+  const [voiceEnabled, setVoiceState] = useState(false);
+  const voiceAllowed = useRef(false);
+  const refreshVoice = useCallback(async () => {
+    if (!voiceAllowed.current) return;
+    const tasks = await listOpenTaskRefs(50);
+    if (voiceAllowed.current) {
+      await configureVoice({ tasks, recent: lastVoiceTask.current, timezone: settingsRef.current.timezone });
+    }
+  }, []);
+
+  const setVoiceEnabled = useCallback(async (enabled: boolean) => {
+    if (enabled) {
+      if (!settingsRef.current.consentAccepted || aiUnconfigured) return false;
+      if (!voiceAllowed.current && !await askVoiceConsent(uiLocale)) return false;
+      if (!await requestMicrophonePermission()) return false;
+      voiceAllowed.current = true;
+      try {
+        await refreshVoice();
+      } catch (e) {
+        voiceAllowed.current = false;
+        setVoiceState(false);
+        await configureVoice(null);
+        throw e;
+      }
+    } else {
+      voiceAllowed.current = false;
+      await configureVoice(null);
+      pendingRef.current = null;
+      setPendingConfirmation(null);
+    }
+    setVoiceState(voiceAllowed.current);
+    return voiceAllowed.current;
+  }, [aiUnconfigured, uiLocale, refreshVoice]);
+
+  useEffect(() => {
+    if (ready && voiceEnabled) void refreshVoice().catch(() => {});
+  }, [ready, voiceEnabled, rawTasks, settings.timezone, refreshVoice]);
 
   const getReminderOpts = useCallback(() => {
     const s = settingsRef.current;
@@ -247,6 +289,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!nextDue) return null;
 
       const nextTask = await createTask({
+        alertMode: completedTask.alertMode,
+        reminderMinutesBefore: completedTask.reminderMinutesBefore,
         title: completedTask.title,
         due: nextDue,
         priority: completedTask.priority,
@@ -303,13 +347,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       settingsRef.current.language
     );
     await syncDailyStaleNudge(loaded, loc);
-    if (isBubbleOverlayAvailable) {
-      const openTitles = loaded
-        .filter((tItem) => tItem.status !== "completed")
-        .slice(0, 25)
-        .map((tItem) => tItem.title);
-      BubbleOverlay.updateBiasingHints(openTitles).catch(() => {});
-    }
     return loaded;
   }, []);
 
@@ -381,86 +418,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  /**
-   * Imports any voice captures queued inside `:overlay` while the main app process was closed.
-   */
-  const drainHeadlessCaptures = useCallback(
-    async (lang: LanguageMode, timezone: string) => {
-      if (!isBubbleOverlayAvailable) return;
-      const captures = await BubbleOverlay.consumePendingCaptures();
-      if (captures.length === 0) return;
-
-      for (const item of captures) {
-        // Cancel any temporary headless alarm tied to item.id before replacing with the real task alarm
-        await BubbleOverlay.cancelTaskReminders(item.id).catch(() => {});
-        const clean = item.transcript.trim();
-        if (!clean) continue;
-        await recordTesterEvent("bubble_opened");
-
-        const openRefs = await listOpenTaskRefs(50);
-        const outcome = await parseVoiceTranscript({
-          transcript: clean,
-          language: (item.language as LanguageMode) || lang,
-          timezone,
-          openTasks: openRefs,
-        });
-
-        if (outcome.kind === "offline_needs_review") {
-          const created = await createTask({
-            title: clean.slice(0, 120),
-            due: null,
-            priority: "normal",
-            rawTranscript: clean,
-            needsReview: true,
-          });
-          await recordTesterEvent(
-            "tap_to_saved",
-            Math.max(0, Date.now() - item.tapTimestampMs)
-          );
-          const notifId = await syncTaskReminder(created, getReminderOpts());
-          if (notifId) await updateTask(created.id, { notificationId: notifId });
-          continue;
-        }
-
-        if (outcome.kind === "rejected") {
-          await recordTesterEvent("rejection");
-          continue;
-        }
-
-        const res = outcome.response;
-        if (res.intent === "create_task" && res.tasks.length > 0) {
-          for (const parsedTask of res.tasks) {
-            const created = await createTask({
-              title: parsedTask.title,
-              due: parsedTask.due,
-              priority: parsedTask.priority,
-              category: parsedTask.category,
-              recurrence: parsedTask.recurrence,
-              notes: parsedTask.notes,
-              rawTranscript: clean,
-              needsReview: false,
-            });
-            const notifId = await syncTaskReminder(created, getReminderOpts());
-            if (notifId) await updateTask(created.id, { notificationId: notifId });
-          }
-          await recordTesterEvent(
-            "tap_to_saved",
-            Math.max(0, Date.now() - item.tapTimestampMs)
-          );
-        } else {
-          // Ambiguous or mutation command captured while app was closed: preserve safely for review
-          await createTask({
-            title: clean.slice(0, 120),
-            due: null,
-            priority: "normal",
-            rawTranscript: clean,
-            needsReview: true,
-          });
-        }
-      }
-    },
-    []
-  );
+  // Preserve text explicitly saved in older versions. Never re-send it to the AI.
+  const importLegacyCaptures = useCallback(async () => {
+    if (!isBubbleOverlayAvailable) return;
+    for (const item of await BubbleOverlay.consumePendingCaptures()) {
+      const text = item.transcript.trim();
+      if (!text || !item.id || await getTaskById(item.id)) continue;
+      await createTask({ id: item.id, title: text.slice(0, 120), due: null, rawTranscript: text });
+    }
+  }, []);
 
   const pushUndo = useCallback((label: string, revert: () => Promise<void>) => {
     if (undoTimerRef.current) {
@@ -484,114 +450,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!current) return;
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     setUndoEntry(null);
+    lastVoiceTask.current = null;
     await current.revert();
     await reloadTasksAndStats();
   }, [reloadTasksAndStats]);
-
-  const showOverlayForPending = useCallback(
-    async (pending: PendingConfirmation) => {
-      if (!isBubbleOverlayAvailable || pending.source !== "bubble") return;
-
-      const { response } = pending;
-      let payload: OverlayCardPayload;
-
-      if (response.needs_clarification && pending.candidateTasks) {
-        payload = {
-          mode: "clarify",
-          confirmationId: pending.id,
-          headline: "Multiple matching tasks found",
-          subtitle: "Tap the task you meant:",
-          transcript: pending.transcript,
-          candidates: pending.candidateTasks.map((t) => ({
-            id: t.id,
-            title: t.title,
-          })),
-        };
-      } else if (response.intent === "delete_task" && pending.targetTask) {
-        payload = {
-          mode: "confirm_delete",
-          confirmationId: pending.id,
-          headline: `Delete "${pending.targetTask.title}"?`,
-          subtitle: "This removes the task and its reminder.",
-          transcript: pending.transcript,
-          taskId: pending.targetTask.id,
-        };
-      } else if (response.intent === "create_task") {
-        const first = response.tasks[0];
-        const extraCount = response.tasks.length - 1;
-        const headline =
-          extraCount > 0
-            ? `${first.title} (+${extraCount} more)`
-            : first.title;
-        const dueText = formatDueLabel(
-          first.due,
-          new Date(),
-          settingsRef.current.timezone
-        );
-        const repeatPart =
-          first.recurrence && first.recurrence !== "none"
-            ? ` · ${RECURRENCE_LABELS[first.recurrence]}`
-            : "";
-        payload = {
-          mode: "confirm",
-          confirmationId: pending.id,
-          headline,
-          subtitle: pending.offlineFallback
-            ? "Offline — saved for review when internet returns"
-            : `${dueText}${repeatPart} • ${first.priority.toUpperCase()}`,
-          transcript: pending.transcript,
-          badge: pending.offlineFallback ? "Needs review" : "Auto-save 3s",
-          autoSaveMs: 3000,
-        };
-      } else if (
-        (response.intent === "update_status" ||
-          response.intent === "reschedule") &&
-        pending.targetTask
-      ) {
-        const target = response.target!;
-        const statusLabel =
-          target.new_status === "completed"
-            ? "Mark Done"
-            : target.new_status === "in_progress"
-            ? "Mark In Progress"
-            : target.new_status === "pending"
-            ? "Move to Pending"
-            : "Reschedule";
-        const duePart = pending.revivalDefaultLabel
-          ? `Default due: ${pending.revivalDefaultLabel}`
-          : target.new_due
-          ? `Due: ${formatDueLabel(target.new_due, new Date(), settingsRef.current.timezone)}`
-          : "";
-        payload = {
-          mode: "confirm",
-          confirmationId: pending.id,
-          headline: `${statusLabel}: ${pending.targetTask.title}`,
-          subtitle: duePart,
-          transcript: pending.transcript,
-          badge: pending.revivalDefaultLabel ? "Revived" : "Auto-save 3s",
-          autoSaveMs: 3000,
-          taskId: pending.targetTask.id,
-        };
-      } else {
-        return;
-      }
-
-      await BubbleOverlay.showOverlayCard(payload);
-    },
-    []
-  );
 
   const handleSpokenTranscript = useCallback(
     async (
       transcript: string,
       source: "bubble" | "in_app",
-      tapTimestampMs = Date.now()
+      tapTimestampMs = Date.now(),
+      requireReview = false,
+      audioResult?: string
     ) => {
+      if (audioResult && !voiceAllowed.current) return;
       const openRefs = await listOpenTaskRefs(50);
-      const outcome = await parseVoiceTranscript({
+      const recent = lastVoiceTask.current;
+      const outcome = audioResult ? (() => {
+        const raw = JSON.parse(audioResult);
+        const checked = validateClientParseResponse(raw, openRefs);
+        if (!checked.ok || raw.transcript !== transcript || checked.data.intent === "reject") {
+          throw new Error("Invalid voice result");
+        }
+        return { kind: "parsed" as const, response: checked.data };
+      })() : await parseVoiceTranscript({
+        recentTaskId: recent && recent.expiresAt > Date.now() ? recent.id : undefined,
         transcript,
         language: settingsRef.current.language,
         timezone: settingsRef.current.timezone,
+        now: Number.isFinite(tapTimestampMs) && Math.abs(Date.now()-tapTimestampMs)<120_000 ? new Date(tapTimestampMs) : new Date(),
         openTasks: openRefs,
       });
 
@@ -599,48 +486,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await recordTesterEvent("rejection");
         setRejectionBanner(REJECT_USER_MESSAGE);
         await notifyRejection(REJECT_USER_MESSAGE);
-        if (source === "bubble" && isBubbleOverlayAvailable) {
-          await BubbleOverlay.showOverlayCard({
-            mode: "reject",
-            confirmationId: Crypto.randomUUID(),
-            headline: REJECT_USER_MESSAGE,
-            transcript: transcript.trim(),
-            badge: outcome.response.reject_reason ?? "rejected",
-          });
-        }
         await reloadTasksAndStats();
         return;
       }
 
-      if (outcome.kind === "offline_needs_review") {
-        const pending: PendingConfirmation = {
-          id: Crypto.randomUUID(),
-          source,
-          transcript: transcript.trim(),
-          tapTimestampMs,
-          offlineFallback: true,
-          response: {
-            intent: "create_task",
-            reject_reason: null,
-            tasks: [
-              {
-                title: outcome.fallbackTitle,
-                due: null,
-                priority: "normal",
-                category: "personal",
-                recurrence: "none",
-                notes: null,
-              },
-            ],
-            target: null,
-            confidence: 0.5,
-            needs_clarification: false,
-          },
-        };
-        setPendingConfirmation(pending);
-        await showOverlayForPending(pending);
-        return;
-      }
+      if (outcome.kind === "unavailable") throw new Error("AI unavailable");
 
       const response = outcome.response;
       const allNow = await listAllTasks();
@@ -662,16 +512,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .map((id) => allWithStale.find((t) => t.id === id))
             .filter((t): t is TaskWithComputed => Boolean(t));
 
-          // Fallback fuzzy match if model set needs_clarification without candidate_task_ids
           if (candidateTasks.length < 2) {
-            const matchedRefs = findMatchingOpenTasks(
-              transcript,
-              openRefs,
-              settingsRef.current.timezone
-            );
-            candidateTasks = matchedRefs
-              .map((r) => allWithStale.find((t) => t.id === r.id))
-              .filter((t): t is TaskWithComputed => Boolean(t));
+            setRejectionBanner(REJECT_USER_MESSAGE);
+            await notifyRejection(REJECT_USER_MESSAGE);
+            return;
           }
         } else if (response.target) {
           targetTask = allWithStale.find(
@@ -704,34 +548,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (audioResult && !voiceAllowed.current) return;
       const pending: PendingConfirmation = {
         id: Crypto.randomUUID(),
         source,
         transcript: transcript.trim(),
         tapTimestampMs,
         response,
-        offlineFallback: false,
+        autoSaveMs: requireReview || !audioResult ? 0 :
+          voiceSaveDelay(response, allNow, settingsRef.current.timezone),
         targetTask,
         candidateTasks,
         revivalDefaultLabel,
       };
 
+      pendingRef.current = pending;
       setPendingConfirmation(pending);
-      await showOverlayForPending(pending);
     },
-    [reloadTasksAndStats, showOverlayForPending]
+    [reloadTasksAndStats]
   );
 
   const commitPendingConfirmation = useCallback(
-    async (confirmationId?: string): Promise<Task | null> => {
+    async (confirmationId?: string, modes:Record<number,Task["alertMode"]> = {}): Promise<Task | null> => {
       const pending = pendingRef.current;
-      if (!pending) return null;
+      if (!pending || pending.response.needs_clarification) return null;
       if (confirmationId && pending.id !== confirmationId) return null;
 
       setPendingConfirmation(null);
       pendingRef.current = null;
 
-      const { response, transcript, tapTimestampMs, offlineFallback } = pending;
+      const { response, transcript, tapTimestampMs } = pending;
+      if (pending.autoSaveMs && !voiceAllowed.current) return null;
       const elapsedMs = Math.max(0, Date.now() - tapTimestampMs);
       let primaryTask: Task | null = null;
       let undoLabel = "Task updated";
@@ -741,34 +588,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           (tItem) => tItem.status !== "completed"
         );
         const tz = settingsRef.current.timezone;
-        const normalizeTitle = (s: string) =>
-          s.trim().toLowerCase().replace(/\s+/g, " ");
-        const getCalendarKey = (iso: string | null): string | null => {
-          if (!iso) return null;
-          const d = new Date(iso);
-          if (Number.isNaN(d.getTime())) return null;
-          const p = getWallClockParts(d, tz);
-          return `${p.year}-${p.month}-${p.day}`;
-        };
+        // The overlay may have added a matching task while this preview counted down.
+        if (pending.autoSaveMs && !voiceSaveDelay(response, existingOpen, tz)) {
+          const review = { ...pending, autoSaveMs: 0 as const };
+          pendingRef.current = review;
+          setPendingConfirmation(review);
+          return null;
+        }
 
         const createdList: Task[] = [];
         const updatedBeforeList: Task[] = [];
 
-        for (const item of response.tasks) {
-          const itemKey = normalizeTitle(item.title);
-          const itemDay = getCalendarKey(item.due);
+        for (const [idx,item] of response.tasks.entries()) {
+          const itemKey = taskTitleKey(item.title);
+          const itemDay = dueDay(item.due, tz);
 
           // Smart duplicate protection: if an open task with the same title & due day
           // already exists, update it cleanly instead of creating a duplicate card.
           const duplicate = existingOpen.find(
             (ex) =>
-              normalizeTitle(ex.title) === itemKey &&
-              getCalendarKey(ex.due) === itemDay
+              !ex.needsReview && !createdList.some(t=>t.id===ex.id) && !updatedBeforeList.some(t=>t.id===ex.id) &&
+              taskTitleKey(ex.title) === itemKey &&
+              dueDay(ex.due, tz) === itemDay
           );
 
           if (duplicate) {
             updatedBeforeList.push(duplicate);
             const merged = await updateTask(duplicate.id, {
+              alertMode: modes[idx],
+              reminderMinutesBefore: item.reminder_minutes_before ?? duplicate.reminderMinutesBefore,
               due: item.due ?? duplicate.due,
               priority: item.priority,
               category: item.category ?? duplicate.category,
@@ -778,7 +626,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   : duplicate.recurrence,
               notes: item.notes ?? duplicate.notes,
               rawTranscript: transcript,
-              needsReview: offlineFallback,
+              needsReview: false,
             });
             if (merged) {
               const notifId = await syncTaskReminder(merged, getReminderOpts());
@@ -794,13 +642,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           const created = await createTask({
             title: item.title,
+            alertMode: modes[idx],
+            reminderMinutesBefore: item.reminder_minutes_before,
             due: item.due,
             priority: item.priority,
             category: item.category,
             recurrence: item.recurrence,
             notes: item.notes,
             rawTranscript: transcript,
-            needsReview: offlineFallback,
+            needsReview: false,
           });
           const notifId = await syncTaskReminder(created, getReminderOpts());
           if (notifId) {
@@ -894,19 +744,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      lastVoiceTask.current = primaryTask && primaryTask.status !== "completed" &&
+        response.tasks.length <= 1
+        ? {id:primaryTask.id,expiresAt:Date.now()+120_000} : null;
       await reloadTasksAndStats();
-
-      if (pending.source === "bubble" && isBubbleOverlayAvailable) {
-        await BubbleOverlay.showOverlayCard({
-          mode: "saved",
-          confirmationId: pending.id,
-          headline: undoLabel,
-          subtitle: `Saved in ${(elapsedMs / 1000).toFixed(1)}s`,
-          transcript,
-          autoSaveMs: 5000, // 5-second Undo window
-          taskId: primaryTask?.id,
-        });
-      }
 
       return primaryTask;
     },
@@ -914,12 +755,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const cancelPendingConfirmation = useCallback(() => {
-    const curr = pendingRef.current;
     setPendingConfirmation(null);
     pendingRef.current = null;
-    if (curr?.source === "bubble" && isBubbleOverlayAvailable) {
-      BubbleOverlay.dismissOverlayCard().catch(() => {});
-    }
   }, []);
 
   const selectClarificationCandidate = useCallback(
@@ -927,51 +764,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const pending = pendingRef.current;
       if (!pending || pending.id !== confirmationId) return;
 
+      if (!pending.candidateTasks?.some(task=>task.id===taskId)) return;
       const selected = await getTaskById(taskId);
-      if (!selected) return;
-
-      const now = new Date();
-      const selectedComputed = withComputedStale(selected, now);
-      const nextResponse = { ...pending.response, needs_clarification: false };
-      let revivalDefaultLabel: string | undefined;
-
-      if (nextResponse.intent === "delete_task") {
-        nextResponse.target = { task_id: taskId, new_status: null, new_due: null };
-      } else if (nextResponse.intent === "reschedule") {
-        const currentDue = nextResponse.target?.new_due ?? null;
-        if (selectedComputed.isStale && !currentDue) {
-          const def = getDefaultRevivalDue(now, settingsRef.current.timezone);
-          revivalDefaultLabel = def.label;
-          nextResponse.target = {
-            task_id: taskId,
-            new_status: "pending",
-            new_due: def.dueIso,
-          };
-        } else {
-          nextResponse.target = {
-            task_id: taskId,
-            new_status: selectedComputed.isStale ? "pending" : null,
-            new_due: currentDue,
-          };
+      if (!selected || selected.status === "completed") return;
+      // After a candidate is chosen, let Gemini resolve the original operation
+      // against that task. Never infer a status or lose a relative shift.
+      const reply=await parseVoiceTranscript({
+        transcript:pending.transcript,
+        language:settingsRef.current.language,
+        timezone:settingsRef.current.timezone,
+        now:new Date(pending.tapTimestampMs),
+        recentTaskId:selected.id,
+        openTasks:[{id:selected.id,title:selected.title,due:selected.due,status:selected.status}],
+      });
+      if (pendingRef.current?.id !== confirmationId) return;
+      if (reply.kind!=="parsed" || reply.response.intent!==pending.response.intent ||
+          reply.response.needs_clarification || reply.response.target?.task_id!==taskId) {
+        setRejectionBanner("Couldn’t confirm that change. Try again.");
+        return;
+      }
+      const nextResponse = reply.response;
+      const selectedComputed=withComputedStale(selected);
+      let revivalDefaultLabel: string|undefined;
+      if (selectedComputed.isStale && nextResponse.target &&
+          (nextResponse.intent==="reschedule" || nextResponse.target.new_status==="pending")) {
+        if(!nextResponse.target.new_due) {
+          const fallback=getDefaultRevivalDue(new Date(),settingsRef.current.timezone);
+          nextResponse.target.new_due=fallback.dueIso;
+          revivalDefaultLabel=fallback.label;
         }
-      } else {
-        // update_status
-        const desiredStatus = nextResponse.target?.new_status ?? "completed";
-        let desiredDue = nextResponse.target?.new_due ?? null;
-        if (selectedComputed.isStale && desiredStatus === "pending" && !desiredDue) {
-          const def = getDefaultRevivalDue(now, settingsRef.current.timezone);
-          desiredDue = def.dueIso;
-          revivalDefaultLabel = def.label;
-        }
-        nextResponse.target = {
-          task_id: taskId,
-          new_status: desiredStatus,
-          new_due: desiredDue,
-        };
+        nextResponse.target.new_status="pending";
       }
 
       const resolved: PendingConfirmation = {
         ...pending,
+        autoSaveMs: 0,
         response: nextResponse,
         targetTask: selectedComputed,
         candidateTasks: undefined,
@@ -979,9 +806,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
       setPendingConfirmation(resolved);
       pendingRef.current = resolved;
-      await showOverlayForPending(resolved);
     },
-    [showOverlayForPending]
+    []
   );
 
   const updateSettings = useCallback(
@@ -993,6 +819,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await BubbleOverlay.updateLanguage(patch.language);
       }
       if (
+        patch.progressiveAlerts !== undefined ||
+        patch.alertMode !== undefined ||
         patch.reminderLeadMinutes !== undefined ||
         patch.uiLanguage !== undefined ||
         patch.language !== undefined
@@ -1001,7 +829,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await configureNotificationActions(nextLocale);
         const all = await listAllTasks();
         for (const item of all) {
-          if (item.status !== "completed" && item.due) {
+          if (item.status !== "completed" && item.due && Date.parse(item.due) > Date.now()) {
             const notifId = await syncTaskReminder(item, {
               leadMinutes: next.reminderLeadMinutes,
               locale: nextLocale,
@@ -1021,6 +849,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (input: {
       title: string;
       due: string | null;
+      alertMode?: Task["alertMode"];
       priority: TaskPriority;
       category?: TaskCategory;
       recurrence?: TaskRecurrence;
@@ -1030,6 +859,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const created = await createTask({
         title: input.title,
         due: input.due,
+        alertMode: input.alertMode,
         priority: input.priority,
         category: input.category ?? "personal",
         recurrence: input.recurrence ?? "none",
@@ -1113,6 +943,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return sendTestTaskNotification(loc);
   }, []);
 
+  const waitingForOverlay = useRef(false);
   const setBubbleEnabled = useCallback(
     async (enabled: boolean): Promise<boolean> => {
       if (!isBubbleOverlayAvailable) {
@@ -1121,11 +952,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (enabled) {
+        if (!voiceAllowed.current && !await setVoiceEnabled(true)) return false;
         const hasOverlay = await BubbleOverlay.hasOverlayPermission();
         if (!hasOverlay) {
+          waitingForOverlay.current = true;
           await BubbleOverlay.openOverlayPermissionSettings();
           return false;
         }
+        // A task saved from the overlay cannot request notification access itself.
+        await requestNotificationPermission().catch(() => false);
         const started = await BubbleOverlay.startBubble(
           settingsRef.current.language
         );
@@ -1133,13 +968,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await updateSettings({ bubbleEnabled: started });
         return started;
       } else {
+        waitingForOverlay.current = false;
         await BubbleOverlay.stopBubble();
         setBubbleRunning(false);
         await updateSettings({ bubbleEnabled: false });
         return true;
       }
     },
-    [updateSettings]
+    [updateSettings, setVoiceEnabled]
   );
 
   const toggleTaskComplete = useCallback(
@@ -1220,6 +1056,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         title: string;
         status: StoredTaskStatus;
         due: string | null;
+        alertMode?: Task["alertMode"];
         priority: TaskPriority;
         category?: TaskCategory;
         recurrence?: TaskRecurrence;
@@ -1251,6 +1088,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         title: patch.title,
         status: patch.status,
         due: nextDue,
+        alertMode: patch.alertMode,
         priority: patch.priority,
         category: patch.category ?? before.category,
         recurrence: patch.recurrence ?? before.recurrence,
@@ -1287,7 +1125,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteAllUserData = useCallback(async () => {
+    waitingForOverlay.current = false;
+    lastVoiceTask.current=null;
     if (isBubbleOverlayAvailable) {
+      voiceAllowed.current = false;
+      setVoiceState(false);
+      await configureVoice(null);
       await BubbleOverlay.stopBubble();
       setBubbleRunning(false);
     }
@@ -1299,12 +1142,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setEditingTask(null);
     setRejectionBanner(null);
     const freshSettings = await loadSettings();
+    settingsRef.current = freshSettings;
     setSettings(freshSettings);
     setStats(EMPTY_STATS);
   }, []);
 
   const refreshAll = useCallback(async () => {
     const perms = await refreshPermissions();
+    if (waitingForOverlay.current && AppState.currentState === "active") {
+      waitingForOverlay.current = false;
+      if (perms.overlay && voiceAllowed.current) await setBubbleEnabled(true).catch(() => false);
+    }
     // Re-promote the bubble service while we're in the foreground. Android only grants the
     // microphone foreground-service type in this state, so this repairs a bubble that was
     // restarted in the background (reboot / OEM kill) and lost mic access or disappeared.
@@ -1326,21 +1174,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // ignore — user can re-toggle the bubble in Settings
       }
     }
-    await drainHeadlessCaptures(
-      settingsRef.current.language,
-      settingsRef.current.timezone
-    );
     await drainPendingNotificationActions();
-    await processOfflineReviewQueue({
-      language: settingsRef.current.language,
-      timezone: settingsRef.current.timezone,
-    });
     await reloadTasksAndStats();
   }, [
-    drainHeadlessCaptures,
     drainPendingNotificationActions,
     refreshPermissions,
     reloadTasksAndStats,
+    setBubbleEnabled,
   ]);
 
   // Initial boot
@@ -1351,6 +1191,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       setSettings(loadedSettings);
       settingsRef.current = loadedSettings;
+      if (isBubbleOverlayAvailable) {
+        const optedIn = await BubbleOverlay.voiceEnabled().catch(() => false);
+        voiceAllowed.current = optedIn && loadedSettings.consentAccepted && !aiUnconfigured;
+        if (optedIn && !voiceAllowed.current) await configureVoice(null);
+        if (mounted) setVoiceState(voiceAllowed.current);
+      }
       const resolvedLoc = resolveUiLocale(
         loadedSettings.uiLanguage,
         loadedSettings.language
@@ -1358,10 +1204,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await initializeNotificationChannels(resolvedLoc);
 
       const perms = await refreshPermissions();
-      await drainHeadlessCaptures(
-        loadedSettings.language,
-        loadedSettings.timezone
-      );
+      // Auto-restore bubble service if user had it enabled and permission is still valid
+      if (
+        loadedSettings.bubbleEnabled &&
+        perms.overlay &&
+        isBubbleOverlayAvailable
+      ) {
+        const nativeEnabled = await BubbleOverlay.isBubbleEnabled();
+        if (!nativeEnabled) {
+          // Turned off from the notification while the app was closed
+          const next = await saveSettingsPatch({ bubbleEnabled: false });
+          if (mounted) setSettings(next);
+        } else {
+          // Refresh also starts a missing service, preserving the user's Hide preference.
+          const refreshed = await BubbleOverlay.refreshBubble(loadedSettings.language);
+          if (mounted) setBubbleRunning(refreshed);
+        }
+      }
+
+      await importLegacyCaptures();
       await drainPendingNotificationActions();
       const loadedTasks = await reloadTasksAndStats();
 
@@ -1383,37 +1244,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Auto-restore bubble service if user had it enabled and permission is still valid
-      if (
-        loadedSettings.bubbleEnabled &&
-        perms.overlay &&
-        isBubbleOverlayAvailable
-      ) {
-        const running = await BubbleOverlay.isBubbleRunning();
-        const nativeEnabled = await BubbleOverlay.isBubbleEnabled();
-        if (!nativeEnabled) {
-          // Turned off from the notification while the app was closed
-          const next = await saveSettingsPatch({ bubbleEnabled: false });
-          if (mounted) setSettings(next);
-        } else if (!running) {
-          const started = await BubbleOverlay.startBubble(
-            loadedSettings.language
-          );
-          if (mounted) setBubbleRunning(started);
-        } else {
-          // Already running (possibly restarted in background) — re-promote to restore mic access
-          const refreshed = await BubbleOverlay.refreshBubble(loadedSettings.language);
-          if (mounted) setBubbleRunning(refreshed);
-        }
-      }
-
       if (mounted) setReady(true);
     })();
     return () => {
       mounted = false;
     };
   }, [
-    drainHeadlessCaptures,
+    importLegacyCaptures,
     drainPendingNotificationActions,
     refreshPermissions,
     reloadTasksAndStats,
@@ -1427,6 +1264,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const appStateSub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
+        setClockTick(Date.now());
         refreshAll().catch(() => {});
       }
     });
@@ -1466,24 +1304,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [setTaskStatus, snoozeTask]);
 
-  // Network listener for processing offline "needs review" queue when connectivity returns
   useEffect(() => {
+    if (!ready || !settings.consentAccepted) return;
     const unsubscribe = NetInfo.addEventListener((state) => {
       const offlineNow = !(state.isConnected && state.isInternetReachable !== false);
       setIsOffline(offlineNow);
-      if (!offlineNow) {
-        processOfflineReviewQueue({
-          language: settingsRef.current.language,
-          timezone: settingsRef.current.timezone,
-        })
-          .then((count) => {
-            if (count > 0) reloadTasksAndStats().catch(() => {});
-          })
-          .catch(() => {});
-      }
     });
     return () => unsubscribe();
-  }, [reloadTasksAndStats]);
+  }, [reloadTasksAndStats,ready,settings.consentAccepted]);
 
   // Native Floating Bubble Event Listeners
   useEffect(() => {
@@ -1493,49 +1321,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       recordTesterEvent("bubble_opened").catch(() => {});
     });
 
-    const subTranscript = BubbleOverlay.addListener(
-      "onTranscriptReady",
-      (evt) => {
-        handleSpokenTranscript(evt.transcript, "bubble", evt.tapTimestampMs).catch(
-          () => {
-            // Never leave the overlay stuck on "Understanding your task…"
-            BubbleOverlay.dismissOverlayCard().catch(() => {});
-          }
-        );
-      }
-    );
-
-    const subAction = BubbleOverlay.addListener("onOverlayAction", async (evt) => {
-      switch (evt.action) {
-        case "save":
-        case "confirm_delete":
-          await commitPendingConfirmation(evt.confirmationId);
-          break;
-        case "cancel":
-          cancelPendingConfirmation();
-          break;
-        case "undo":
-          await triggerUndo();
-          break;
-        case "select_candidate":
-          if (evt.taskId) {
-            await selectClarificationCandidate(evt.confirmationId, evt.taskId);
-          }
-          break;
-        case "edit": {
-          // If confirmation hasn't been committed yet, save it first then open editor
-          let targetId = evt.taskId;
-          if (!targetId && pendingRef.current?.id === evt.confirmationId) {
-            const saved = await commitPendingConfirmation(evt.confirmationId);
-            targetId = saved?.id;
-          }
-          if (targetId) {
-            const found = await getTaskById(targetId);
-            if (found) setEditingTask(withComputedStale(found));
-          }
-          break;
-        }
-      }
+    const subTasks = BubbleOverlay.addListener("onOverlayTasksChanged", ({ recentTaskId }) => {
+      lastVoiceTask.current = recentTaskId ? { id: recentTaskId, expiresAt: Date.now() + 120_000 } : null;
+      reloadTasksAndStats().catch(() => {});
     });
 
     const subState = BubbleOverlay.addListener("onBubbleStateChanged", (evt) => {
@@ -1563,23 +1351,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       subOpened.remove();
-      subTranscript.remove();
-      subAction.remove();
+      subTasks.remove();
       subState.remove();
       subNotifAction.remove();
     };
-  }, [
-    cancelPendingConfirmation,
-    commitPendingConfirmation,
-    drainPendingNotificationActions,
-    handleSpokenTranscript,
-    reloadTasksAndStats,
-    selectClarificationCandidate,
-    triggerUndo,
-  ]);
+  }, [drainPendingNotificationActions, reloadTasksAndStats]);
 
-  // Handle deep links opened by BubbleOverlayService ("Edit" or cold-start transcript)
+  // Opening a due task acknowledges its reminder. Future alarms remain scheduled.
   useEffect(() => {
+    if (editingTask?.due && Date.parse(editingTask.due) <= Date.now()) {
+      BubbleOverlay.acknowledgeReminder(editingTask.id).catch(() => {});
+    }
+  }, [editingTask]);
+
+  // Handle links to saved tasks. External links must never auto-save.
+  useEffect(() => {
+    if (!ready || !settings.consentAccepted) return;
     const handleUrl = async (url: string | null) => {
       if (!url) return;
       try {
@@ -1592,7 +1379,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const found = await getTaskById(editTaskId);
           if (found) setEditingTask(withComputedStale(found));
         } else if (transcript) {
-          await handleSpokenTranscript(transcript, "in_app", tapMs);
+          await handleSpokenTranscript(transcript, "in_app", tapMs, true);
         }
       } catch {
         // Ignore malformed URLs
@@ -1604,7 +1391,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleUrl(url).catch(() => {});
     });
     return () => sub.remove();
-  }, [handleSpokenTranscript]);
+  }, [handleSpokenTranscript, ready, settings.consentAccepted]);
 
   const value: AppContextValue = {
     ready,
@@ -1619,7 +1406,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bubbleRunning,
     batteryUnrestricted,
     exactAlarmsAllowed,
-    isMockMode,
+    aiUnconfigured,
+    voiceEnabled,
+    setVoiceEnabled,
     isOffline,
     stats,
     pendingConfirmation,

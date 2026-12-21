@@ -2,9 +2,13 @@
 
 **Bubble AI** places a draggable floating voice bubble over every Android app. Tap the bubble while reading WhatsApp, Chrome, or YouTube, speak naturally (English-India, Hindi, Marathi, or mixed), and AI turns your speech into a clean to-do or updates an existing task in under 3 seconds — without leaving the app you are in.
 
-> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Local SQLite storage only (no user accounts, no cloud database, no audio storage).
+> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Firebase handles guest, Google and email identities. SQLite holds device-local tasks and reminders, with no cloud task database or audio storage.
 
 ---
+
+## Product planning
+
+See the [Bubble AI feature roadmap and freemium plan](docs/PRODUCT_ROADMAP.md) for the release sequence, proposed Free and Pro benefits, pricing, AI costs and open decisions.
 
 ## Project Structure
 
@@ -13,6 +17,7 @@ Bubble AI/
 ├── .gitignore                        # Ignores .env, secrets, build outputs, APKs
 ├── README.md                         # Setup, dev build, APK, backend deploy, mock mode
 ├── docs/
+│   ├── PRODUCT_ROADMAP.md           # Feature priorities, subscriptions and cost estimates
 │   └── MANUAL_TEST_CHECKLIST.md      # 20 manual Android QA test cases
 ├── eval/
 │   ├── test-sentences.json           # 60 labeled test sentences (EN/HI/MR/mixed, cmds, off-topic, injections, edge)
@@ -22,10 +27,10 @@ Bubble AI/
 │   │   ├── schema.ts                 # Strict Zod request/response schemas + Gemini JSON schema
 │   │   ├── prompt.ts                 # Hardened Gemini system prompt + untrusted transcript framing
 │   │   ├── guardrails.ts             # Layered pre-checks & post-checks (task_id verification, anti-leakage)
-│   │   ├── geminiClient.ts           # Low-cost Gemini REST client (gemini-3.5-flash-lite, 5s timeout)
+│   │   ├── geminiClient.ts           # Gemini REST client for text and audio
 │   │   ├── rateLimiter.ts            # Per-install-ID sliding window limiter (30/hr, 200/day)
 │   │   ├── appCheck.ts               # Firebase App Check / Play Integrity token verifier
-│   │   ├── handler.ts                # Core framework-agnostic handler (retry once on Zod failure, zero transcript logs)
+│   │   ├── handler.ts                # Validates task responses and retries only text requests
 │   │   ├── firebase.ts               # Firebase Cloud Functions (2nd Gen) HTTPS entry point
 │   │   ├── worker.ts                 # Cloudflare Workers adapter (same core handler)
 │   │   └── devServer.ts              # Local HTTP server for dev & eval runs
@@ -45,11 +50,11 @@ Bubble AI/
 
 ## Security & Privacy Rules (Enforced by Design)
 
-1. **No API key in the app or in git:** `GEMINI_API_KEY` lives exclusively in Firebase Secret Manager (production) or gitignored `backend/.env` (local dev). Never put it in `mobile/`, `app.config.ts`, or `EXPO_PUBLIC_*` variables.
-2. **No audio uploaded or stored:** Both the floating bubble (`BubbleSpeechController.kt`) and in-app voice capture (`expo-speech-recognition`) use Android's native `SpeechRecognizer`. Audio bytes are ignored and never written to disk or sent over the network.
+1. Keep `GEMINI_API_KEY` in a Cloudflare Worker secret or a gitignored backend environment file. Never put it in the mobile app.
+2. Both microphones use Android AudioRecord. After separate opt-in, Bubble sends up to 20 seconds of audio over HTTPS through the Worker to Gemini. Cancelling before upload discards the clip. Bubble keeps no audio files. Google processes requests under its Gemini API terms.
 3. **Zero server transcript logs:** `backend/src/handler.ts` logs only `{ ts, status, code, intent, latency_ms }` — never transcripts, task titles, or notes.
-4. **Layered guardrails:** Client pre-check (empty / >300 chars) + offline guardrail keyword check + hardened Gemini prompt + strict Zod validation + server-side `task_id` existence verification + anti-leakage/anti-code post-checks.
-5. **App attestation & rate limiting:** Production backend enforces Firebase App Check / Play Integrity tokens and limits each install ID to 30 requests/hour and 200 requests/day.
+4. The Worker checks the audio format and length, validates the returned transcript and task fields, and verifies referenced IDs. Clear new voice tasks auto-save after three seconds, or five seconds for a batch. Ambiguous results, matches with existing tasks and changes require confirmation.
+5. Both routes share per-install quotas. The current development configuration permits unverified clients. The native uploader supplies an installation ID. Production attestation needs both a native token provider and a configured backend verifier.
 
 > **Key hygiene tip:** If an API key was ever pasted into chat, screenshots, or shell history during prototyping, rotate it in Google AI Studio before distributing tester APKs.
 
@@ -170,17 +175,23 @@ cd mobile
 cp .env.example .env
 ```
 
-Set `EXPO_PUBLIC_BACKEND_URL`:
+For Android AI voice, point `EXPO_PUBLIC_BACKEND_URL` to the HTTPS Worker URL ending in `/parseVoice`. The app uses the sibling `/parseAudio` route for both microphones. The Worker defaults to `gemini-3.1-flash-lite` for audio and `gemini-3.5-flash-lite` for text. Set `GEMINI_AUDIO_MODEL` and `GEMINI_MODEL` separately to change these choices.
+
+Enable **Settings → AI voice** or accept the disclosure at first use. Android microphone permission is also required. The recorder stops after a pause, at 20 seconds, or when the user taps Finish. The normal online flow uses one Gemini request for the transcript and task suggestions. The floating bubble saves directly to the same SQLite database and schedules Android alarms from the overlay process even after a swipe from Recents. Undo is available for five seconds. Editing the transcript or choosing between possible matches may send a follow-up text request. If Gemini cannot respond, the user can retry or enter the task manually. Bubble does not queue recordings or transcripts for later submission.
+
+The floating mic requires overlay permission and an enabled foreground service. Notification permission and exact alarm access control reminder delivery. Android Force stop suspends the app until it is opened again. Some device battery managers can also block service recovery.
+
+The following endpoints support text development only.
 - **Android Emulator + local backend:** `EXPO_PUBLIC_BACKEND_URL=http://10.0.2.2:8787/parseVoice`
 - **Physical Android device on same Wi-Fi:** `EXPO_PUBLIC_BACKEND_URL=http://<your-lan-ip>:8787/parseVoice`
 - **Deployed Firebase Function:** `EXPO_PUBLIC_BACKEND_URL=https://asia-south1-<project>.cloudfunctions.net/parseVoice`
-- **Mock Mode (no API key):** leave `EXPO_PUBLIC_BACKEND_URL=` blank.
+- Leaving the URL blank disables cloud parsing. The manual task editor remains available.
 
 ---
 
 ## 5. Building an Expo Development Build (Not Expo Go)
 
-Because Bubble AI includes a native Kotlin foreground service (`modules/bubble-overlay`) and `expo-speech-recognition`, it **cannot** run in Expo Go. Use an Expo Development Build:
+Because Bubble AI includes a native Kotlin foreground service (`modules/bubble-overlay`) and a native microphone recorder, it **cannot** run in Expo Go. Use an Expo Development Build:
 
 ### Option A: Local Android Build (Android Studio / USB device or Emulator)
 
@@ -235,3 +246,25 @@ cd android
 ## Manual QA
 
 See [docs/MANUAL_TEST_CHECKLIST.md](./docs/MANUAL_TEST_CHECKLIST.md) for the full 20-case Android tester checklist covering permissions, offline reliability, WhatsApp/Chrome/YouTube overlay usage, screen off/on survival, and stale task revival.
+
+### Android sign-in
+
+Enable Anonymous, Google and Email/Password in Firebase. Register the SHA-1 fingerprints for the debug, EAS tester and Play app signing certificates. Download the refreshed Android client config. Its web OAuth client ID becomes `default_web_client_id` during Gradle resource processing. A native rebuild is required.
+
+The local Expo module `modules/bubble-auth` uses Android Credential Manager and Firebase Authentication. Its Java library isolates Firebase Auth 25 from Expo 52’s older Kotlin compiler. The SDK stores the session. Neither the app database nor the voice Worker receives passwords or Firebase tokens. Guest upgrades link new credentials, while returning users sign in to their existing account. Tasks and reminder alarms remain on the device and are shared across sign-ins. There is no account-based task sync, billing or server-side authorization of AI calls here.
+
+### Firebase Analytics on Android
+
+Place the Firebase Android client configuration for `com.bubbleai.app` at `mobile/google-services.json`. The file is ignored by Git and included in the local EAS upload. A fresh checkout needs its own copy. Never substitute a service account key.
+
+Expo prebuild copies this file into the generated Android app module. The `withFirebaseAnalytics` plugin pins Google Services and imports Analytics through the Firebase BoM. Analytics uses automatic SDK events, with advertising ID collection and ad personalization disabled. No task content is added to Analytics events.
+
+To check the configuration locally, run `./gradlew :app:processDebugGoogleServices :app:processReleaseGoogleServices` in `mobile/android` after prebuild. A new native build is required to test Analytics delivery.
+
+### Android reminder styles
+
+In **Settings → Reminders**, choose Smart, Gentle, Standard, Important, Voice or Silent. Smart uses the priority and category returned by the existing AI request. Explicit priority takes precedence. Normal health and bill tasks use Important, errands use Gentle, and other tasks use Standard. Override this in either voice preview or the task editor. Voice is opt-in and can read the title aloud while locked. It requires an offline voice installed for the selected language. If unavailable, the notification chime remains.
+
+With progressive alerts enabled, the default sequence is a 15-minute heads-up, a 5-minute warning, a due-time ringtone and two follow-ups at 5 and 15 minutes overdue. Explicit advance times replace both early warnings. Gentle and Silent skip extra stages. Dismissing a due reminder cancels its follow-ups. Done, Snooze and Reschedule replace or cancel the old alarm schedule.
+
+The Android receiver runs in the overlay process. Notification channels play bundled Sunrise, Breeze or Orbit sounds. Standard and Important sound files last 10 and 30 seconds respectively. Device settings can shorten or mute playback. Android's notification sound settings let users replace the channel sound. Floating cards need overlay permission and an unlocked screen. Notification permission, exact alarm access, Do Not Disturb and device battery policies affect delivery. Force stop suspends the app until user interaction. Use **Send test alert** on a fresh native build and the [device checklist](docs/MANUAL_TEST_CHECKLIST.md).

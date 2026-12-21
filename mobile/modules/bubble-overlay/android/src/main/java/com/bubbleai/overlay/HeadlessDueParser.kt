@@ -11,6 +11,31 @@ import java.util.Locale
  * even if the user never reopens the main app before the task becomes due.
  */
 object HeadlessDueParser {
+  private val hours = listOf(
+    "एक ek one", "दोन दो don do two", "तीन teen tin three", "चार char chaar four",
+    "पाच पांच पाँच pach panch paanch five", "सहा छह saha chhe six", "सात saat sat seven",
+    "आठ aath ath eight", "नऊ नौ nau nav nine", "दहा दस daha das ten",
+    "अकरा ग्यारह akra gyarah eleven", "बारा बारह bara barah twelve"
+  ).flatMapIndexed { index, names -> names.split(" ").map { it to index + 1 } }.toMap()
+
+  private val spokenClock = Regex(
+    """(?<!\S)(?:(साडे|साढे|साढ़े|saadhe|sade|sadhe|saade|सव्वा|सवा|sava|savva|पावणे|पौने|pavne|paune)\s+)?(\d{1,2}|""" +
+      hours.keys.joinToString("|") + """)\s*(?:वाजता|बजे|va?aj[a]?ta|wajta|vazta|baje|bje|ला)(?=\s|$|[.,!?।])""",
+    RegexOption.IGNORE_CASE
+  )
+
+  private fun normalizeClock(raw: String): String =
+    spokenClock.replace(normalizeDevanagariDigits(raw)) { match ->
+      val number = match.groupValues[2].lowercase(Locale.ROOT)
+      val h = hours[number] ?: number.toInt()
+      when (match.groupValues[1].lowercase(Locale.ROOT)) {
+        "" -> "$h बजे"
+        "सव्वा", "सवा", "sava", "savva" -> "$h:15 बजे"
+        "पावणे", "पौने", "pavne", "paune" -> (if (h == 1) 12 else h - 1).toString() + ":45 बजे"
+        else -> "$h:30 बजे"
+      }
+    }
+
   private val IN_MINUTES_REGEX = Regex(
     """(?:in\s+(\d{1,3})\s*(?:min|mins|minute|minutes|m)\b|(\d{1,3})\s*(?:मिनट|मिनिट|मिनिटांत|मिनिटांनी|मिनट\s*में))""",
     RegexOption.IGNORE_CASE
@@ -22,7 +47,7 @@ object HeadlessDueParser {
   )
 
   fun extractDueMillis(raw: String, nowMs: Long = System.currentTimeMillis()): Long? {
-    val text = normalizeDevanagariDigits(raw).trim()
+    val text = normalizeClock(raw).trim()
     if (text.isEmpty()) return null
     val lower = text.lowercase(Locale.ROOT)
 
@@ -42,13 +67,12 @@ object HeadlessDueParser {
       }
     }
 
-    val isTomorrow = lower.contains("tomorrow") ||
-      lower.contains("kal ") || lower.endsWith(" kal") ||
-      text.contains("कल") || text.contains("उद्या")
+    val isTomorrow = Regex("""(?:^|\s)(?:tomorrow|kal|udyaa?|कल|उद्या)(?=\s|$|[.,!?।])""").containsMatchIn(lower)
     val isMorning = lower.contains("morning") || lower.contains("subah") ||
-      text.contains("सुबह") || text.contains("सकाळी")
+      text.contains("सुबह") || text.contains("सकाळी") || Regex("""\bsakaali?\b|\bsakali\b""").containsMatchIn(lower)
     val isEvening = lower.contains("evening") || lower.contains("tonight") ||
       lower.contains("shaam") || lower.contains("sham") ||
+      Regex("""\b(?:sandhyakaali|sandhyakali|ratri|raat|dupari|dopahar)\b|दुपारी|दोपहर""").containsMatchIn(lower) ||
       text.contains("शाम") || text.contains("संध्याकाळी") || text.contains("रात्री") || text.contains("रात")
 
     // 3. Explicit clock time like "at 5 pm", "10:30 am", "5 बजे", "9 वाजता"
@@ -69,6 +93,7 @@ object HeadlessDueParser {
           meridiem.startsWith("a") -> if (hour == 12) hour = 0
           isEvening && hour in 1..11 -> hour += 12
           isMorning && hour == 12 -> hour = 0
+          !isMorning && hour in 1..7 -> hour += 12
         }
 
         val cal = Calendar.getInstance().apply {
@@ -126,7 +151,10 @@ object HeadlessDueParser {
    * and closed-app reminders (e.g. "I am going for swimming please remind me at 9 pm" -> "Go for swimming").
    */
   fun cleanTitle(raw: String): String {
-    var s = raw.trim()
+    var s = normalizeClock(raw.trim()).replace(
+      Regex("""(?<!\S)(?:कल|उद्या|आज|सुबह|शाम|सकाळी|संध्याकाळी|रात्री|दुपारी|दोपहर|udyaa?|kal|sakaali|sakali|subah|shaam|sandhyakali|ratri)(?=\s|$|[.,!?।])""", RegexOption.IGNORE_CASE),
+      " "
+    )
     // Strip explicit time/day suffixes for cleaner preview
     s = s.replace(
       Regex("""(?:^|\s+)(?:(?:at|by|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|बजे|वाजता)|in\s+\d{1,3}\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours)\b|tomorrow|tonight|today)\b""", RegexOption.IGNORE_CASE),

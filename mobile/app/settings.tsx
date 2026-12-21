@@ -1,3 +1,6 @@
+import { ReminderSettings } from "../src/components/ReminderSettings";
+import { voiceCopy } from "../src/services/speechRecognition";
+import { SkySettings } from "../src/components/SkySettings";
 import React, { useState } from "react";
 import {
   Alert,
@@ -10,12 +13,15 @@ import {
   Text,
   View,
 } from "react-native";
+import { SkyHeader } from "../src/components/SkyHeader";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppIcon } from "../src/components/AppIcon";
 import * as Device from "expo-device";
 import { BubbleOverlay, isBubbleOverlayAvailable } from "bubble-overlay";
 import { useApp } from "../src/context/AppContext";
+import { useAuth } from "../src/context/AuthContext";
+import { accountCopy } from "../src/i18n/onboarding";
 import type { LanguageMode, UiLanguage } from "../src/types";
 import {
   COLORS,
@@ -43,7 +49,8 @@ export default function SettingsScreen() {
     bubbleRunning,
     batteryUnrestricted,
     exactAlarmsAllowed,
-    isMockMode,
+    aiUnconfigured,
+    uiLocale, voiceEnabled, setVoiceEnabled,
     stats,
     requestUnrestrictedBattery,
     openExactAlarmSettings,
@@ -54,6 +61,9 @@ export default function SettingsScreen() {
   } = useApp();
 
   const [testSent, setTestSent] = useState(false);
+  const {user, signOut} = useAuth();
+  const account = accountCopy(uiLocale);
+  const identity = user?.username || user?.email;
 
   const uiLanguageOptions: Array<{ code: UiLanguage; label: string }> = [
     { code: "auto", label: t.langAuto },
@@ -84,7 +94,7 @@ export default function SettingsScreen() {
     const report = [
       "Bubble — Diagnostics",
       `Device: ${Device.manufacturer ?? "Android"} ${Device.modelName ?? ""} (Android ${Device.osVersion ?? "?"})`,
-      `Parser: ${isMockMode ? "On-device rules" : "Gemini Cloud (auto offline fallback)"}`,
+      `Parser: ${aiUnconfigured ? "AI not configured" : "Gemini Cloud"}`,
       `Voice language: ${settings.language}`,
       `UI language: ${settings.uiLanguage}`,
       `Advance alert: ${settings.reminderLeadMinutes} min`,
@@ -107,16 +117,19 @@ export default function SettingsScreen() {
 
   const handleDeleteAllData = () => {
     Alert.alert(
-      t.deleteAllData,
-      "All tasks, reminders, and settings on this device will be permanently removed.",
+      account("clear"),
+      account("clearBody"),
       [
         { text: t.cancel, style: "cancel" },
         {
           text: t.delete,
           style: "destructive",
           onPress: async () => {
-            await deleteAllUserData();
-            router.replace("/onboarding");
+            try {
+              if (user && await signOut() !== "ok") throw new Error("Sign out failed");
+              await deleteAllUserData();
+              router.replace("/onboarding");
+            } catch { Alert.alert(account("failed")); }
           },
         },
       ]
@@ -124,29 +137,35 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={styles.backBtn}
-        >
-          <AppIcon name="arrow-back" size={21} color={COLORS.textPrimary} />
-        </Pressable>
-        <Text style={styles.headerTitle}>{t.settingsTitle}</Text>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={["left","right","bottom"]}>
+      <SkyHeader title={t.settingsTitle} back={() => router.back()}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        <Pressable accessibilityRole="button" onPress={()=>router.push("/account")}
+          style={({pressed})=>[styles.group,styles.row,{marginBottom:14,opacity:pressed ? .75 : 1}]}>
+          <View style={styles.avatar}>
+            <Text style={styles.initial}>{(identity || account("guestName")).slice(0,1).toUpperCase()}</Text>
+          </View>
+          <View style={styles.rowTextCol}>
+            <Text style={styles.rowTitle}>{account("account")}</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {identity || account("guestName")+"  ·  "+account("login")}
+            </Text>
+          </View>
+          <AppIcon name="chevron-forward" size={19} color={COLORS.accent}/>
+        </Pressable>
+        <SkySettings/>
         {/* Floating Mic */}
         <Text style={styles.sectionLabel}>{t.secFloatingMic}</Text>
         <View style={styles.group}>
           <View style={styles.row}>
             <View style={styles.rowTextCol}>
-              <Text style={styles.rowTitle}>{t.showOverApps}</Text>
+              <View style={{flexDirection:"row", alignItems:"center", gap:8}}>
+                <AppIcon name="mic" size={22} color={COLORS.accent}/>
+                <Text style={[styles.rowTitle,{flexShrink:1}]}>{t.showOverApps}</Text>
+              </View>
               <Text style={styles.rowSub}>
                 {bubbleRunning
                   ? t.showOverAppsOn
@@ -158,7 +177,10 @@ export default function SettingsScreen() {
             <Switch
               value={bubbleRunning}
               onValueChange={(next) => {
-                setBubbleEnabled(next).catch(() => { });
+                void (async () => {
+                  if (next && !voiceEnabled && !await setVoiceEnabled(true)) return;
+                  await setBubbleEnabled(next);
+                })().catch(() => Alert.alert(voiceCopy[uiLocale].unavailable));
               }}
               trackColor={{ false: COLORS.surfaceElevated, true: COLORS.accent }}
               thumbColor={COLORS.textPrimary}
@@ -240,6 +262,7 @@ export default function SettingsScreen() {
 
         {/* Reminders & Near-Task Alerts */}
         <Text style={styles.sectionLabel}>{t.secReminders}</Text>
+        <ReminderSettings />
         <View style={styles.group}>
           <View style={styles.leadBlock}>
             <Text style={styles.rowTitle}>{t.advanceAlert}</Text>
@@ -292,7 +315,7 @@ export default function SettingsScreen() {
               <Text style={styles.rowTitle}>Exact background alarms</Text>
               <Text style={styles.rowSub}>
                 {exactAlarmsAllowed
-                  ? "Fires on time even when the app is closed"
+                  ? "Exact alarms allowed, including when Bubble is closed"
                   : "Allow exact alarms so Android doesn't delay closed-app reminders"}
               </Text>
             </View>
@@ -360,6 +383,21 @@ export default function SettingsScreen() {
           })}
         </View>
 
+        <Text style={styles.sectionLabel}>{voiceCopy[uiLocale].title}</Text>
+        <View style={styles.group}>
+          <View style={styles.row}>
+            <View style={styles.rowTextCol}>
+              <Text style={styles.rowTitle}>Gemini · 20s</Text>
+              <Text style={styles.rowSub}>{voiceCopy[uiLocale].description}</Text>
+            </View>
+            <Switch accessibilityLabel={voiceCopy[uiLocale].title}
+              value={voiceEnabled} disabled={aiUnconfigured}
+              onValueChange={enabled => {
+                setVoiceEnabled(enabled).catch(() => Alert.alert(voiceCopy[uiLocale].unavailable));
+              }}/>
+          </View>
+        </View>
+
         {/* Speech Language */}
         <Text style={styles.sectionLabel}>{t.secVoiceLanguage}</Text>
         <View style={styles.group}>
@@ -398,7 +436,7 @@ export default function SettingsScreen() {
         <View style={styles.group}>
           <MetricRow
             label="Parser"
-            value={isMockMode ? "On-device rules" : "Gemini Cloud"}
+            value={aiUnconfigured ? "AI not configured" : "Gemini Cloud"}
           />
           <View style={styles.divider} />
           <MetricRow
@@ -440,6 +478,11 @@ export default function SettingsScreen() {
         <Text style={styles.footnote}>{OVERLAY_PLAY_REVIEW_EXPLANATION}</Text>
 
         <View style={[styles.group, { marginTop: SPACING.md }]}>
+          <Pressable accessibilityRole="button" onPress={()=>router.push("/onboarding")} style={styles.row}>
+            <Text style={styles.actionRowText}>{account("tour")}</Text>
+            <AppIcon name="chevron-forward" size={18} color={COLORS.textMuted}/>
+          </Pressable>
+          <View style={styles.divider}/>
           <Pressable
             onPress={() => {
               Linking.openURL(
@@ -475,7 +518,7 @@ export default function SettingsScreen() {
 
         {/* Reset */}
         <Pressable onPress={handleDeleteAllData} style={styles.dangerRow}>
-          <Text style={styles.dangerText}>{t.deleteAllData}</Text>
+          <Text style={styles.dangerText}>{account("clear")}</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -492,30 +535,11 @@ function MetricRow({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  avatar:{width:42,height:42,borderRadius:21,backgroundColor:COLORS.accentSoft,alignItems:"center",justifyContent:"center"},
+  initial:{fontSize:20,fontWeight:"700",color:COLORS.accent},
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.md,
-    gap: SPACING.md,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: COLORS.surface,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  headerTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 26,
-    fontWeight: "700",
-    letterSpacing: -0.6,
   },
   content: {
     paddingHorizontal: SPACING.xl,

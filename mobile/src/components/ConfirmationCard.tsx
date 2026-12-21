@@ -1,31 +1,39 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
-import type { PendingConfirmation } from "../types";
+import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import type { PendingConfirmation, AlertMode } from "../types";
+import {ModePicker,modeLabels} from "./ReminderSettings";
+import {resolvedMode} from "../domain/alerts";
 import { COLORS, MIN_TOUCH_TARGET, RADII, SPACING } from "../constants/theme";
 import { formatDueLabel } from "../domain/dateParser";
-import { CATEGORY_META, RECURRENCE_LABELS } from "../domain/recurrence";
+import { dueDay, taskTitleKey } from "../domain/voiceSave";
+import { CATEGORY_META, categoryLabel, recurrenceLabel } from "../domain/recurrence";
 import { useApp } from "../context/AppContext";
 
 interface Props {
   pending: PendingConfirmation;
   timezone: string;
-  onSaveNow: (id: string) => void;
-  onEdit: (id: string) => void;
+  onSaveNow: (id: string, modes?: Record<number, AlertMode | null>) => void;
+  onCorrect: () => void;
   onCancel: () => void;
   onSelectCandidate: (confirmationId: string, taskId: string) => void;
 }
 
-const AUTO_SAVE_MS = 3000;
 
 export function ConfirmationCard({
   pending,
   timezone,
   onSaveNow,
-  onEdit,
+  onCorrect,
   onCancel,
   onSelectCandidate,
 }: Props) {
-  const { t, uiLocale } = useApp();
+  const { t, uiLocale, tasks, settings } = useApp();
+  const [picking, setPicking] = React.useState<number | null>(null);
+  const [modes, setModes] = React.useState<Record<number,AlertMode|null>>({});
+  const paused = useRef(false);
+  const { height } = useWindowDimensions();
+  const save = useRef(onSaveNow);
+  save.current = onSaveNow;
   const progress = useRef(new Animated.Value(1)).current;
   const { response } = pending;
 
@@ -33,7 +41,9 @@ export function ConfirmationCard({
     response.needs_clarification &&
     Boolean(pending.candidateTasks && pending.candidateTasks.length > 0);
   const isDelete = response.intent === "delete_task" && !isClarify;
-  const shouldAutoSave = !isClarify && !isDelete;
+  const canEdit = !isClarify && !isDelete;
+  const { autoSaveMs } = pending;
+  const shouldAutoSave = autoSaveMs > 0 && picking === null && !paused.current;
 
   useEffect(() => {
     if (!shouldAutoSave) return;
@@ -41,20 +51,20 @@ export function ConfirmationCard({
 
     const anim = Animated.timing(progress, {
       toValue: 0,
-      duration: AUTO_SAVE_MS,
+      duration: autoSaveMs,
       useNativeDriver: false,
     });
     anim.start();
 
     const timer = setTimeout(() => {
-      onSaveNow(pending.id);
-    }, AUTO_SAVE_MS);
+      if (!paused.current) save.current(pending.id);
+    }, autoSaveMs);
 
     return () => {
       anim.stop();
       clearTimeout(timer);
     };
-  }, [onSaveNow, pending.id, progress, shouldAutoSave]);
+  }, [pending.id, progress, shouldAutoSave, autoSaveMs]);
 
   const widthInterpolated = progress.interpolate({
     inputRange: [0, 1],
@@ -87,11 +97,12 @@ export function ConfirmationCard({
             ? t.whichTask
             : isDelete
             ? t.confirmDelete
-            : pending.offlineFallback
-            ? t.savingOffline
-            : t.savingIn3s}
+            : !shouldAutoSave
+            ? ({en: "Check before saving", hi: "सेव करने से पहले जाँचें", mr: "जतन करण्यापूर्वी तपासा"})[uiLocale]
+            : t.savingInSeconds(autoSaveMs / 1000)}
         </Text>
 
+        <ScrollView key={pending.id} style={{maxHeight:height * 0.42}} showsVerticalScrollIndicator>
         {isClarify && pending.candidateTasks ? (
           <View style={styles.section}>
             <Text style={styles.headline}>{t.severalMatch}</Text>
@@ -128,15 +139,37 @@ export function ConfirmationCard({
             {response.tasks.map((taskItem, idx) => {
               const catMeta =
                 CATEGORY_META[taskItem.category] ?? CATEGORY_META.personal;
+              const duplicate = tasks.find(item => item.status !== "completed" &&
+                taskTitleKey(item.title) === taskTitleKey(taskItem.title) &&
+                dueDay(item.due, timezone) === dueDay(taskItem.due, timezone));
               const showCat = taskItem.category !== "personal";
               const showRec = taskItem.recurrence !== "none";
               return (
                 <View key={idx} style={styles.taskPreview}>
+                  {duplicate && <Text style={[styles.kicker, { color: COLORS.warning }]}>
+                    {{ en: "Updates an existing task", hi: "मौजूदा काम बदलेगा", mr: "आधीचे काम बदलेल" }[uiLocale]}
+                  </Text>}
                   <Text style={styles.headline}>{taskItem.title}</Text>
                   <Text style={styles.subtitle}>
                     {formatDueLabel(taskItem.due, new Date(), timezone, uiLocale)}
+                    {taskItem.reminder_minutes_before != null && " · " + (taskItem.reminder_minutes_before
+                      ? ({en:"Alert "+taskItem.reminder_minutes_before+" min early",mr:taskItem.reminder_minutes_before+" मिनिटे आधी",hi:taskItem.reminder_minutes_before+" मिनट पहले"})[uiLocale]
+                      : ({en:"At time only",mr:"फक्त ठरलेल्या वेळी",hi:"केवल तय समय पर"})[uiLocale])}
                     {taskItem.priority !== "normal" ? ` · ${taskItem.priority}` : ""}
                   </Text>
+                  {taskItem.due && <>
+                    <Pressable accessibilityRole="button" style={{minHeight:42,justifyContent:"center"}}
+                      onPress={()=>{paused.current=true;setPicking(picking===idx?null:idx);}}>
+                      <Text style={{color:COLORS.accentText,fontWeight:"700"}}>
+                        {{en:"Alert",hi:"अलर्ट",mr:"सूचना"}[uiLocale]} · {modeLabels[uiLocale][resolvedMode(
+                          (idx in modes ? modes[idx] : duplicate?.alertMode) ?? settings.alertMode ?? "smart",
+                          taskItem.priority,taskItem.category)]}  ▾
+                      </Text>
+                    </Pressable>
+                    {picking===idx && <ModePicker inherit value={idx in modes?modes[idx]:duplicate?.alertMode??null}
+                      priority={taskItem.priority} category={taskItem.category}
+                      onSelect={mode=>{setModes({...modes,[idx]:mode});setPicking(null);}}/>}
+                  </>}
                   {(showCat || showRec) && (
                     <View style={styles.previewPills}>
                       {showCat && (
@@ -152,14 +185,14 @@ export function ConfirmationCard({
                               { color: catMeta.color },
                             ]}
                           >
-                            {catMeta.label}
+                            {categoryLabel(taskItem.category,uiLocale)}
                           </Text>
                         </View>
                       )}
                       {showRec && (
                         <View style={styles.previewRepeatPill}>
                           <Text style={styles.previewRepeatText}>
-                            ↻ {RECURRENCE_LABELS[taskItem.recurrence]}
+                            ↻ {recurrenceLabel(taskItem.recurrence,uiLocale)}
                           </Text>
                         </View>
                       )}
@@ -185,10 +218,9 @@ export function ConfirmationCard({
           </View>
         ) : null}
 
-        <Text style={styles.transcriptText} numberOfLines={2}>
-          "{pending.transcript}"
-        </Text>
+        <Text style={styles.transcriptText} numberOfLines={2}>“{pending.transcript}”</Text>
 
+        </ScrollView>
         <View style={styles.actions}>
           <Pressable
             onPress={onCancel}
@@ -199,9 +231,9 @@ export function ConfirmationCard({
             <Text style={styles.secondaryBtnText}>{t.cancel}</Text>
           </Pressable>
 
-          {shouldAutoSave && (
+          {canEdit && (
             <Pressable
-              onPress={() => onEdit(pending.id)}
+              onPress={onCorrect}
               style={styles.secondaryBtn}
               accessibilityRole="button"
               accessibilityLabel="Edit parsed task"
@@ -212,7 +244,7 @@ export function ConfirmationCard({
 
           {!isClarify && (
             <Pressable
-              onPress={() => onSaveNow(pending.id)}
+              onPress={() => onSaveNow(pending.id, modes)}
               style={[styles.primaryBtn, isDelete && styles.dangerBtn]}
               accessibilityRole="button"
               accessibilityLabel={
@@ -307,9 +339,8 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   transcriptText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginBottom: SPACING.md,
+    color: COLORS.textSecondary,
+    fontSize: 14,
   },
   candidateBtn: {
     minHeight: MIN_TOUCH_TARGET,
@@ -331,6 +362,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   actions: {
+    marginTop:12,
     flexDirection: "row",
     gap: SPACING.sm,
   },

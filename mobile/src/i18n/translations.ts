@@ -101,8 +101,7 @@ export interface TranslationStrings {
   spokenPrefix: string;
 
   // Confirmation & Undo
-  savingIn3s: string;
-  savingOffline: string;
+  savingInSeconds: (seconds: number) => string;
   confirmDelete: string;
   whichTask: string;
   severalMatch: string;
@@ -250,8 +249,7 @@ const EN: TranslationStrings = {
   notesPlaceholder: "Add notes…",
   spokenPrefix: "Spoken",
 
-  savingIn3s: "Saving in 3s…",
-  savingOffline: "Saving offline · Review later",
+  savingInSeconds: seconds => `Saving in ${seconds}s…`,
   confirmDelete: "Confirm delete",
   whichTask: "Which task?",
   severalMatch: "Several tasks match",
@@ -398,8 +396,7 @@ const HI: TranslationStrings = {
   notesPlaceholder: "अतिरिक्त जानकारी…",
   spokenPrefix: "बोला गया",
 
-  savingIn3s: "3 सेकंड में सेव हो रहा है…",
-  savingOffline: "ऑफ़लाइन सेव · बाद में जाँचें",
+  savingInSeconds: seconds => `${seconds} सेकंड में सेव हो रहा है…`,
   confirmDelete: "हटाने की पुष्टि करें",
   whichTask: "कौन सा कार्य?",
   severalMatch: "कई कार्य मिल रहे हैं",
@@ -546,8 +543,7 @@ const MR: TranslationStrings = {
   notesPlaceholder: "अधिक माहिती…",
   spokenPrefix: "बोललेले",
 
-  savingIn3s: "3 सेकंदांत जतन होत आहे…",
-  savingOffline: "ऑफलाइन जतन · नंतर तपासा",
+  savingInSeconds: seconds => `${seconds} सेकंदांत जतन होत आहे…`,
   confirmDelete: "काढण्याची खात्री करा",
   whichTask: "कोणते काम?",
   severalMatch: "अनेक कामे जुळत आहेत",

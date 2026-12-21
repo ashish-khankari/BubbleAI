@@ -1,3 +1,5 @@
+import { ModePicker } from "./ReminderSettings";
+import type { AlertMode } from "../types";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
@@ -22,15 +24,16 @@ import {
   formatIsoWithOffset,
   getWallClockParts,
   makeWallClockDate,
-  parseNaturalDueDate,
 } from "../domain/dateParser";
 import {
   ALL_TASK_CATEGORIES,
   ALL_TASK_RECURRENCES,
   CATEGORY_META,
-  RECURRENCE_LABELS,
+  categoryLabel,
+  recurrenceLabel,
 } from "../domain/recurrence";
 import { getDefaultRevivalDue } from "../domain/stale";
+import { parseVoiceTranscript } from "../services/aiClient";
 import { useApp } from "../context/AppContext";
 
 interface Props {
@@ -44,6 +47,7 @@ interface Props {
     title: string;
     status: StoredTaskStatus;
     due: string | null;
+    alertMode?: AlertMode | null;
     priority: TaskPriority;
     category: TaskCategory;
     recurrence: TaskRecurrence;
@@ -55,6 +59,7 @@ interface Props {
       title: string;
       status: StoredTaskStatus;
       due: string | null;
+      alertMode?: AlertMode | null;
       priority: TaskPriority;
       category: TaskCategory;
       recurrence: TaskRecurrence;
@@ -74,7 +79,9 @@ export function TaskEditorModal({
   onSave,
   onDelete,
 }: Props) {
-  const { t, uiLocale } = useApp();
+  const { t, uiLocale, settings } = useApp();
+  const [checkingTime,setCheckingTime] = useState(false);
+  const requestId = React.useRef(0);
   const isOpen = Boolean(task) || creating;
   const isCreateMode = !task && creating;
 
@@ -82,17 +89,21 @@ export function TaskEditorModal({
   const [status, setStatus] = useState<StoredTaskStatus>("pending");
   const [due, setDue] = useState<string | null>(null);
   const [dueQuickText, setDueQuickText] = useState("");
+  const [alertMode, setAlertMode] = useState<AlertMode | null>(null);
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [category, setCategory] = useState<TaskCategory>("personal");
   const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
+    requestId.current++;
+    setCheckingTime(false);
     if (task) {
       setTitle(task.title);
       setStatus(task.status);
       setDue(task.due);
       setDueQuickText("");
+      setAlertMode(task.alertMode ?? null);
       setPriority(task.priority);
       setCategory(task.category ?? "personal");
       setRecurrence(task.recurrence ?? "none");
@@ -102,6 +113,7 @@ export function TaskEditorModal({
       setStatus("pending");
       setDue(initialDueIso ?? null);
       setDueQuickText("");
+      setAlertMode(null);
       setPriority("normal");
       setCategory("personal");
       setRecurrence("none");
@@ -114,6 +126,9 @@ export function TaskEditorModal({
   const applyPresetDue = (
     preset: "in_30m" | "evening" | "tomorrow_5pm" | "none"
   ) => {
+    requestId.current++;
+    setCheckingTime(false);
+    setDueQuickText("");
     const now = new Date();
     const parts = getWallClockParts(now, timezone);
     if (preset === "none") {
@@ -139,22 +154,27 @@ export function TaskEditorModal({
     setDue(formatIsoWithOffset(d, timezone));
   };
 
-  const applyNaturalDueText = () => {
-    if (!dueQuickText.trim()) return;
-    const parsed = parseNaturalDueDate(
-      dueQuickText.trim(),
-      new Date(),
-      timezone
-    );
-    if (parsed.dueIso) {
-      setDue(parsed.dueIso);
-      setDueQuickText("");
-    } else {
-      Alert.alert(
-        "Couldn't parse time",
-        "Try '27 Jan 2027', 'tonight', 'tomorrow at 5', 'next Monday', or 'in 2 hours'."
-      );
+  const applyNaturalDueText = async () => {
+    if (!dueQuickText.trim() || checkingTime) return null;
+    const id=++requestId.current;
+    setCheckingTime(true);
+    const result=await parseVoiceTranscript({
+      transcript:dueQuickText.trim(), language:settings.language, timezone,
+      openTasks:[], purpose:"due_only",
+    });
+    if (requestId.current !== id) return null;
+    setCheckingTime(false);
+    const iso=result.kind==="parsed" && result.response.intent==="create_task" &&
+      result.response.tasks.length===1 && result.response.tasks[0].due;
+    if (!iso) {
+      Alert.alert(t.dueLabel, result.kind==="unavailable"
+        ? "AI is unavailable. Try again or choose a preset time."
+        : "Please give one date or time, for example tomorrow at 5 PM.");
+      return null;
     }
+    setDue(iso);
+    setDueQuickText("");
+    return iso;
   };
 
   const handleSave = async () => {
@@ -163,21 +183,14 @@ export function TaskEditorModal({
       Alert.alert(t.titleLabel, t.titlePlaceholder);
       return;
     }
-    let finalDue = due;
-    if (dueQuickText.trim()) {
-      const parsed = parseNaturalDueDate(
-        dueQuickText.trim(),
-        new Date(),
-        timezone
-      );
-      if (parsed.dueIso) {
-        finalDue = parsed.dueIso;
-      }
-    }
+    if (checkingTime) return;
+    const finalDue = dueQuickText.trim() ? await applyNaturalDueText() : due;
+    if (dueQuickText.trim() && !finalDue) return;
     const payload = {
       title: cleanTitle.slice(0, 120),
       status,
       due: finalDue,
+      alertMode,
       priority,
       category,
       recurrence,
@@ -234,6 +247,7 @@ export function TaskEditorModal({
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
             {task?.rawTranscript && (
@@ -250,7 +264,7 @@ export function TaskEditorModal({
               autoFocus={isCreateMode}
               placeholder={t.titlePlaceholder}
               placeholderTextColor={COLORS.textMuted}
-              style={styles.input}
+              style={[styles.input,styles.titleField]}
               accessibilityLabel="Task title"
             />
 
@@ -325,12 +339,14 @@ export function TaskEditorModal({
             <View style={styles.inlineRow}>
               <TextInput
                 value={dueQuickText}
+                editable={!checkingTime}
                 onChangeText={setDueQuickText}
                 placeholder={t.quickDatePlaceholder}
                 placeholderTextColor={COLORS.textMuted}
                 style={[styles.input, { flex: 1, marginBottom: 0 }]}
               />
               <Pressable
+                disabled={checkingTime}
                 onPress={applyNaturalDueText}
                 style={styles.setDueBtn}
                 accessibilityRole="button"
@@ -339,6 +355,8 @@ export function TaskEditorModal({
                 <Text style={styles.setDueText}>{t.setBtn}</Text>
               </Pressable>
             </View>
+
+            <ModePicker value={alertMode} onSelect={setAlertMode} inherit priority={priority} category={category} />
 
             <Text style={styles.label}>{t.priorityLabel}</Text>
             <View style={styles.segmented}>
@@ -398,7 +416,7 @@ export function TaskEditorModal({
                         selected && { color: meta.color, fontWeight: "700" },
                       ]}
                     >
-                      {meta.label}
+                      {categoryLabel(cat,uiLocale)}
                     </Text>
                   </Pressable>
                 );
@@ -426,7 +444,7 @@ export function TaskEditorModal({
                         selected && styles.chipTextSelectedAccent,
                       ]}
                     >
-                      {rec === "none" ? RECURRENCE_LABELS.none : `↻ ${RECURRENCE_LABELS[rec]}`}
+                      {rec !== "none" && "↻ "}{recurrenceLabel(rec,uiLocale)}
                     </Text>
                   </Pressable>
                 );
@@ -460,13 +478,14 @@ export function TaskEditorModal({
               </Pressable>
             )}
             <Pressable
+              disabled={checkingTime}
               onPress={handleSave}
               style={styles.saveBtn}
               accessibilityRole="button"
               accessibilityLabel={isCreateMode ? "Create task" : "Save task changes"}
             >
               <Text style={styles.saveText}>
-                {isCreateMode ? t.addTask : t.save}
+                {checkingTime ? "…" : isCreateMode ? t.addTask : t.save}
               </Text>
             </Pressable>
           </View>
@@ -477,9 +496,13 @@ export function TaskEditorModal({
 }
 
 const styles = StyleSheet.create({
+  titleField: {
+    backgroundColor: COLORS.bgSubtle, borderColor: COLORS.borderStrong, borderWidth:1,
+    fontSize:20,fontWeight:"600",minHeight:62,
+  },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    backgroundColor: "rgba(4, 6, 19, 0.78)",
     justifyContent: "flex-end",
   },
   sheet: {
@@ -488,7 +511,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: RADII.xxl,
     borderTopWidth: 1,
     borderColor: COLORS.specular,
-    maxHeight: "90%",
+    height: "94%",
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.xl,
@@ -509,12 +532,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: COLORS.textPrimary,
-    fontSize: 22,
+    fontSize: 27,
     fontWeight: "700",
     letterSpacing: -0.4,
   },
   closeBtn: {
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceElevated,
     justifyContent: "center",
@@ -584,7 +607,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   chip: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceElevated,

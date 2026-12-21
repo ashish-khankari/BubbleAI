@@ -451,6 +451,8 @@ export function parseTranscriptMock(input: {
   const priority = detectPriority(raw);
 
   const segments = raw
+    // Separate commands, keeping noun lists like "दूध आणि ब्रेड" intact.
+    .replace(/\s+(?:आणि|और|फिर|मग|aani|ani|aur|phir|and)\s+(?=(?:उद्या|कल|आज|सकाळी|शाम|सुबह|संध्याकाळी|रात्री|दुपारी|tomorrow|today|udya|kal|aaj|sakali|shaam|subah|call|send|buy|pay|email|submit)(?:\s|$))/gi, " and also ")
     .split(/\b(?:and\s+also|,\s*and\s+|;\s*|\b(?:and|then)\s+(?=(?:call|buy|pay|book|send|email|check|pick|schedule|submit|clean|fix|wash|order|renew|visit|finish|update|prepare|meet|reply|message|text|take|do|go)\b))\b/i)
     .map((s) => s.trim())
     .filter(Boolean)

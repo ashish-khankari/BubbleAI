@@ -1,3 +1,4 @@
+import { AudioRequestSchema, MAX_AUDIO_REQUEST_BYTES } from "./audio.js";
 import { ParseRequestSchema, type ParseResponse } from "./schema.js";
 import {
   makeRejectResponse,
@@ -18,6 +19,7 @@ export interface CoreHttpRequest {
   method: string;
   headers: Record<string, string | undefined>;
   rawBody: string;
+  audioRequest?: boolean;
 }
 
 export interface CoreHttpResponse {
@@ -136,7 +138,7 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
 
     // Check payload byte length (UTF-8 safe in both Node & Workers)
     const byteLength = new TextEncoder().encode(req.rawBody).byteLength;
-    if (byteLength > MAX_REQUEST_BYTES) {
+    if (byteLength > (req.audioRequest ? MAX_AUDIO_REQUEST_BYTES : MAX_REQUEST_BYTES)) {
       return respond(413, "payload_too_large", {
         error: "payload_too_large",
       });
@@ -186,7 +188,7 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
       });
     }
 
-    const reqParsed = ParseRequestSchema.safeParse(rawJson);
+    const reqParsed = (req.audioRequest ? AudioRequestSchema : ParseRequestSchema).safeParse(rawJson);
     if (!reqParsed.success) {
       return respond(400, "invalid_request_schema", {
         error: "invalid_request",
@@ -194,9 +196,16 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
     }
 
     const parseReq = reqParsed.data;
+    if (parseReq.purpose === "due_only") {
+      parseReq.open_tasks = [];
+      delete parseReq.recent_task_id;
+    }
+    if (parseReq.recent_task_id && !parseReq.open_tasks.some(task=>task.id===parseReq.recent_task_id)) {
+      delete parseReq.recent_task_id;
+    }
 
     // 4. Deterministic pre-guardrails (empty, >300 chars, obvious prompt injection / unsafe / code)
-    const preRejected = runServerPreGuardrails(parseReq.transcript);
+    const preRejected = req.audioRequest ? null : runServerPreGuardrails(parseReq.transcript);
     if (preRejected) {
       return respond(
         200,
@@ -208,10 +217,10 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
     }
 
     // 5. Call Gemini with strict Zod validation + retry ONCE on schema failure
-    const deadlineMs = startMs + timeoutMs;
+    const deadlineMs = startMs + (req.audioRequest && !deps.timeoutMs ? 15_000 : timeoutMs);
     let lastErrorCode = "ai_unavailable";
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < (req.audioRequest ? 1 : 2); attempt++) {
       const remainingMs = deadlineMs - now();
       if (remainingMs <= 100) {
         lastErrorCode = "timeout";
@@ -220,7 +229,7 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
 
       // Reserve enough time on first attempt so retry is feasible if schema fails fast
       const callTimeoutMs =
-        attempt === 0 ? Math.min(remainingMs, timeoutMs - 200) : remainingMs;
+        attempt === 0 && !req.audioRequest ? Math.min(remainingMs, timeoutMs - 200) : remainingMs;
 
       const llmResult = await deps.llmClient.parseVoiceTranscript(parseReq, {
         timeoutMs: callTimeoutMs,
@@ -253,6 +262,18 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
         continue; // retry once
       }
 
+      let transcript: string | undefined;
+      if (req.audioRequest) {
+        const spoken = (llmResult.data as { transcript?: unknown } | null)?.transcript;
+        if (typeof spoken !== "string") {
+          lastErrorCode = "missing_transcript";
+          break;
+        }
+        transcript = spoken.trim();
+        const rejection = runServerPreGuardrails(transcript);
+        if (rejection) return respond(200, "speech_rejected", { ...rejection }, undefined, "reject");
+      }
+
       const reqNowMs = Date.parse(parseReq.now_iso);
       const validated = validateAndSanitizeModelOutput(
         llmResult.data,
@@ -261,10 +282,16 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
       );
 
       if (validated.ok) {
+        const result = validated.data;
+        if (parseReq.purpose === "due_only" && result.intent !== "reject" &&
+            (result.intent !== "create_task" || result.tasks.length !== 1 || !result.tasks[0].due)) {
+          lastErrorCode = "invalid_time_expression";
+          continue;
+        }
         return respond(
           200,
           attempt === 0 ? "ok" : "ok_after_retry",
-          validated.data as unknown as Record<string, unknown>,
+          { ...validated.data, ...(transcript ? { transcript } : {}) },
           undefined,
           validated.data.intent
         );

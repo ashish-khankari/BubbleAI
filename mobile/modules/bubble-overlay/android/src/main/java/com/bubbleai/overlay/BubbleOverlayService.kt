@@ -36,9 +36,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -47,11 +46,7 @@ import kotlin.math.min
  * Dedicated `:overlay` Foreground Service hosting the system-wide floating voice mic
  * and inline confirmation cards.
  *
- * SURVIVES APP SWIPE-KILL:
- * - Runs in `:overlay` (`android:stopWithTask="false"`), isolated from MainActivity's process.
- * - Overrides `onTaskRemoved` and `onDestroy` with an AlarmManager self-heal backup.
- * - If the main React Native process is closed when the user speaks, captures and confirms
- *   the task right inside the overlay and queues it durably for sync on next app open.
+ * Owns the voice flow, database transaction and alarms independently of MainActivity.
  */
 class BubbleOverlayService : Service() {
 
@@ -63,28 +58,24 @@ class BubbleOverlayService : Service() {
     const val ACTION_RESTART = "com.bubbleai.overlay.ACTION_RESTART"
     const val ACTION_SET_VISIBLE = "com.bubbleai.overlay.ACTION_SET_VISIBLE"
     const val ACTION_UPDATE_LANGUAGE = "com.bubbleai.overlay.ACTION_UPDATE_LANGUAGE"
-    const val ACTION_SHOW_CARD = "com.bubbleai.overlay.ACTION_SHOW_CARD"
-    const val ACTION_DISMISS_CARD = "com.bubbleai.overlay.ACTION_DISMISS_CARD"
 
     const val EXTRA_LANGUAGE = "extra_language"
     const val EXTRA_VISIBLE = "extra_visible"
-    const val EXTRA_CARD_JSON = "extra_card_json"
 
-    private const val PARSING_TIMEOUT_MS = 4_500L
 
-    // Ink & Vermilion palette (matched 1:1 with src/constants/theme.ts)
-    private val COLOR_SURFACE = Color.parseColor("#161618")
-    private val COLOR_ELEVATED = Color.parseColor("#202024")
-    private val COLOR_BORDER = Color.parseColor("#2B2B30")
-    private val COLOR_BORDER_STRONG = Color.parseColor("#3A3A40")
-    private val COLOR_TEXT_PRIMARY = Color.parseColor("#F3F1EC")
-    private val COLOR_TEXT_SECONDARY = Color.parseColor("#9B9890")
-    private val COLOR_TEXT_MUTED = Color.parseColor("#63615B")
-    private val COLOR_ACCENT = Color.parseColor("#FF6440")
-    private val COLOR_ON_ACCENT = Color.parseColor("#140905")
-    private val COLOR_DANGER = Color.parseColor("#EE534F")
-    private val COLOR_SUCCESS = Color.parseColor("#4CC38A")
-    private val COLOR_WARNING = Color.parseColor("#E5A93B")
+    // Shared dark surfaces and warm cream controls from src/constants/theme.ts
+    private val COLOR_SURFACE = Color.parseColor("#272340")
+    private val COLOR_ELEVATED = Color.parseColor("#35304F")
+    private val COLOR_BORDER = Color.parseColor("#403955")
+    private val COLOR_BORDER_STRONG = Color.parseColor("#5A516D")
+    private val COLOR_TEXT_PRIMARY = Color.parseColor("#FFF8EF")
+    private val COLOR_TEXT_SECONDARY = Color.parseColor("#D4CBDE")
+    private val COLOR_TEXT_MUTED = Color.parseColor("#ABA3C1")
+    private val COLOR_ACCENT = Color.parseColor("#FFEDC3")
+    private val COLOR_ON_ACCENT = Color.parseColor("#18152F")
+    private val COLOR_DANGER = Color.parseColor("#FF899D")
+    private val COLOR_SUCCESS = Color.parseColor("#74E6CC")
+    private val COLOR_WARNING = Color.parseColor("#FFC18D")
   }
 
   private lateinit var windowManager: WindowManager
@@ -102,13 +93,8 @@ class BubbleOverlayService : Service() {
 
   private var autoActionRunnable: Runnable? = null
   private var countdownAnimator: ValueAnimator? = null
-  private var parsingTimeoutRunnable: Runnable? = null
   private var reminderCheckRunnable: Runnable? = null
   private var currentTapTimestampMs: Long = 0L
-  private var waitingForJsParsing: Boolean = false
-  private var pendingFallbackTranscript: String? = null
-  private var pendingFallbackTapMs: Long = 0L
-  private var pendingFallbackLanguage: String = "en-IN"
   private var micFgsActive = false
 
   private var commandReceiverRegistered = false
@@ -126,15 +112,6 @@ class BubbleOverlayService : Service() {
             BubbleOverlayState.setLanguage(this@BubbleOverlayService, lang)
           }
         }
-        ACTION_SHOW_CARD -> {
-          val json = intent.getStringExtra(EXTRA_CARD_JSON)
-          if (!json.isNullOrBlank()) {
-            showCardFromJs(json)
-          }
-        }
-        ACTION_DISMISS_CARD -> {
-          dismissCardToBubble()
-        }
         TaskReminderScheduler.COMMAND_SYNC_REMINDERS -> {
           scheduleNextReminderCheck()
         }
@@ -151,9 +128,7 @@ class BubbleOverlayService : Service() {
             stopSelf()
             return@post
           }
-          if (BubbleOverlayState.isVisiblePref(this@BubbleOverlayService) && bubbleView == null && cardView == null) {
-            attachBubbleView()
-          }
+          ensureBubbleAttached()
           scheduleNextReminderCheck()
         }
       }
@@ -165,8 +140,7 @@ class BubbleOverlayService : Service() {
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     BubbleOverlayState.activeService = this
     BubbleOverlayState.isServiceRunning = true
-    TaskReminderScheduler.rescheduleAllPending(this)
-    scheduleNextReminderCheck()
+    worker.execute { TaskReminderScheduler.rescheduleAllPending(applicationContext) }
 
     speechController = BubbleSpeechController(
       this,
@@ -175,40 +149,22 @@ class BubbleOverlayService : Service() {
           listeningStatusView?.text = tr("listening")
         }
 
-        override fun onPartialTranscript(text: String) {
-          listeningTranscriptView?.text = text
-          listeningTranscriptView?.setTextColor(COLOR_TEXT_PRIMARY)
+        override fun onProcessing() {
+          listeningStatusView?.text = "Gemini"
+          listeningTranscriptView?.text = when (BubbleOverlayState.getLanguage(this@BubbleOverlayService)) {
+            "mr-IN" -> "तुमचं म्हणणं समजून घेत आहे…"
+            "hi-IN" -> "आपकी बात समझ रहा हूँ…"
+            else -> "Transcribing your reminder…"
+          }
+          animateEqualizer(-2f)
         }
 
         override fun onRmsChanged(rmsdB: Float) {
           animateEqualizer(rmsdB)
         }
 
-        override fun onFinalTranscript(text: String) {
-          val language = BubbleOverlayState.getLanguage(this@BubbleOverlayService)
-          val tapMs = currentTapTimestampMs
-          waitingForJsParsing = true
-          pendingFallbackTranscript = text
-          pendingFallbackTapMs = tapMs
-          pendingFallbackLanguage = language
-          showParsingCard(text)
-          scheduleParsingTimeout()
-
-          BubbleOverlayState.emitTranscriptOrdered(
-            context = this@BubbleOverlayService,
-            transcript = text,
-            tapTimestampMs = tapMs,
-            language = language,
-            handler = mainHandler
-          ) { handledByJs ->
-            if (!handledByJs && waitingForJsParsing) {
-              // Main React Native process was swiped away — confirm & queue directly in :overlay!
-              cancelParsingTimeout()
-              waitingForJsParsing = false
-              pendingFallbackTranscript = null
-              handleHeadlessCapture(text, tapMs, language)
-            }
-          }
+        override fun onFinalTranscript(text: String, result: String) {
+          processVoice(text) { store.prepare(text, JSONObject(result)) }
         }
 
         override fun onError(code: String, userMessage: String) {
@@ -217,14 +173,15 @@ class BubbleOverlayService : Service() {
             putExtra("code", code)
             putExtra("message", userMessage)
           }
-          val message = if (!micFgsActive && code != "permission_revoked" && code != "language_unavailable") {
+          val message = if (!micFgsActive && code != "consent" && code != "permission_revoked" && code != "language_unavailable") {
             "$userMessage\n\nAndroid paused background mic access after a system restart — tap Open app once to restore it."
           } else {
             userMessage
           }
           showErrorCard(code, message)
         }
-      }
+      },
+      refreshTasks = { store.refresh(it) }
     )
 
     val filter = IntentFilter().apply {
@@ -249,8 +206,7 @@ class BubbleOverlayService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (!Settings.canDrawOverlays(this)) {
-      BubbleOverlayState.setEnabled(this, false)
+    if (!Settings.canDrawOverlays(this) || !BubbleOverlayState.isEnabled(this)) {
       stopSelf()
       return START_NOT_STICKY
     }
@@ -271,17 +227,6 @@ class BubbleOverlayService : Service() {
         }
         return START_STICKY
       }
-      ACTION_SHOW_CARD -> {
-        val json = intent.getStringExtra(EXTRA_CARD_JSON)
-        if (!json.isNullOrBlank()) {
-          showCardFromJs(json)
-        }
-        return START_STICKY
-      }
-      ACTION_DISMISS_CARD -> {
-        dismissCardToBubble()
-        return START_STICKY
-      }
     }
 
     val incomingLang = intent?.getStringExtra(EXTRA_LANGUAGE)
@@ -296,16 +241,8 @@ class BubbleOverlayService : Service() {
       return START_NOT_STICKY
     }
 
-    BubbleOverlayState.setEnabled(this, true)
     BubbleOverlayState.isServiceRunning = true
-
-    if (visible && bubbleView == null && cardView != null && autoActionRunnable == null && parsingTimeoutRunnable == null && !speechActive()) {
-      removeCardView()
-    }
-
-    if (visible && bubbleView == null && cardView == null) {
-      attachBubbleView()
-    } else if (!visible) {
+    if (visible) ensureBubbleAttached() else {
       removeBubbleView()
       removeCardView()
     }
@@ -324,21 +261,33 @@ class BubbleOverlayService : Service() {
    * an aggressive OEM ROM kills package processes shortly after task removal.
    */
   override fun onTaskRemoved(rootIntent: Intent?) {
+    mainHandler.removeCallbacks(retryAttachment)
     super.onTaskRemoved(rootIntent)
     if (!BubbleOverlayState.isEnabled(this) || !Settings.canDrawOverlays(this)) return
 
     val visible = BubbleOverlayState.isVisiblePref(this)
     BubbleNotificationHelper.updateForegroundNotification(this, visible)
-    if (visible && bubbleView == null && cardView == null) {
-      mainHandler.post { attachBubbleView() }
-    }
+    if (visible) ensureBubbleAttached()
     BubbleOverlayState.scheduleServiceRestart(this, 650L)
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    super.onConfigurationChanged(newConfig)
+    // Recalculate the edge and clamp the saved position to the new screen bounds.
+    if (cardView == null) {
+      removeBubbleView()
+      mainHandler.removeCallbacks(retryAttachment)
+      mainHandler.postDelayed(retryAttachment, 150L)
+    }
   }
 
   override fun onDestroy() {
     val shouldRecover = BubbleOverlayState.isEnabled(this) && Settings.canDrawOverlays(this)
     super.onDestroy()
-    cancelParsingTimeout()
+    destroyed = true
+    generation++
+    mainHandler.removeCallbacksAndMessages(null)
+    worker.shutdown()
     cancelAutoAction()
     cancelReminderCheck()
     speechController.cancel()
@@ -420,35 +369,6 @@ class BubbleOverlayService : Service() {
     startAsForegroundService(BubbleOverlayState.isVisiblePref(this))
   }
 
-  private fun speechActive(): Boolean = listeningStatusView != null
-
-  private fun scheduleParsingTimeout() {
-    cancelParsingTimeout()
-    val r = Runnable {
-      parsingTimeoutRunnable = null
-      val fallbackText = pendingFallbackTranscript
-      val fallbackTapMs = pendingFallbackTapMs
-      val fallbackLang = pendingFallbackLanguage
-      waitingForJsParsing = false
-      pendingFallbackTranscript = null
-      if (!fallbackText.isNullOrBlank()) {
-        // Main JS thread was frozen/backgrounded and didn't reply in time:
-        // seamlessly capture & schedule the task right inside :overlay so nothing is ever lost!
-        Log.i(TAG, "JS parse timed out; falling back to headless capture in :overlay")
-        handleHeadlessCapture(fallbackText, fallbackTapMs, fallbackLang)
-      } else {
-        showErrorCard("parse_timeout", "Took too long to respond. Tap Retry or Open app.")
-      }
-    }
-    parsingTimeoutRunnable = r
-    mainHandler.postDelayed(r, PARSING_TIMEOUT_MS)
-  }
-
-  private fun cancelParsingTimeout() {
-    parsingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-    parsingTimeoutRunnable = null
-  }
-
   /**
    * Fires any due reminders immediately and arms an exact in-process timer for the next
    * upcoming reminder (capped at 30s intervals as a clock-drift safeguard). Because this runs
@@ -457,6 +377,7 @@ class BubbleOverlayService : Service() {
    */
   fun scheduleNextReminderCheck() {
     mainHandler.post {
+      if (destroyed) return@post
       cancelReminderCheck()
       val nextDelayMs = TaskReminderScheduler.fireDueRemindersNowAndGetNextDelayMs(this)
       if (nextDelayMs != null) {
@@ -481,11 +402,9 @@ class BubbleOverlayService : Service() {
       BubbleOverlayState.setVisiblePref(this, visible)
       BubbleNotificationHelper.updateForegroundNotification(this, visible)
       if (visible) {
-        if (bubbleView == null && cardView == null && Settings.canDrawOverlays(this)) {
-          attachBubbleView()
-        }
+        ensureBubbleAttached()
       } else {
-        cancelParsingTimeout()
+        generation++
         cancelAutoAction()
         speechController.cancel()
         removeCardView()
@@ -494,178 +413,80 @@ class BubbleOverlayService : Service() {
     }
   }
 
-  fun showCardFromJs(payloadJson: String) {
-    mainHandler.post {
-      cancelParsingTimeout()
-      if (!Settings.canDrawOverlays(this)) return@post
-      try {
-        val json = JSONObject(payloadJson)
-        val mode = json.optString("mode", "confirm")
-        // If headless fallback already took over an earlier transcript, ignore stale late "confirm" cards
-        if (mode == "confirm" && !waitingForJsParsing && cardView != null) {
-          return@post
-        }
-        waitingForJsParsing = false
-        pendingFallbackTranscript = null
-        renderStructuredCard(
-          mode = mode,
-          confirmationId = json.optString("confirmationId", ""),
-          headline = json.optString("headline", ""),
-          subtitle = json.optString("subtitle", ""),
-          transcript = json.optString("transcript", ""),
-          badge = json.optString("badge", ""),
-          autoSaveMs = json.optLong("autoSaveMs", 0L),
-          taskId = json.optString("taskId", "").ifBlank { null },
-          candidates = json.optJSONArray("candidates"),
-          headlessCapture = null
-        )
-      } catch (_: Exception) {
-        collapseCardToBubble()
+  private val store by lazy { OverlayTaskStore(applicationContext) }
+  private val worker = Executors.newSingleThreadExecutor()
+  private var generation = 0
+  private var destroyed = false
+  private var retryDelay = 1000L
+  private val retryAttachment = Runnable { ensureBubbleAttached() }
+  private val attachmentListener = object : View.OnAttachStateChangeListener {
+    override fun onViewAttachedToWindow(v: View) { retryDelay = 1000L }
+    override fun onViewDetachedFromWindow(v: View) {
+      if (!destroyed && (v === bubbleView || v === cardView)) {
+        mainHandler.removeCallbacks(retryAttachment)
+        mainHandler.postDelayed(retryAttachment, 350L)
       }
     }
   }
 
-  fun dismissCardToBubble() {
-    mainHandler.post {
-      cancelParsingTimeout()
-      collapseCardToBubble()
+  fun ensureBubbleAttached() {
+    mainHandler.removeCallbacks(retryAttachment)
+    if (destroyed || !BubbleOverlayState.isEnabled(this) || !BubbleOverlayState.isVisiblePref(this)
+      || !Settings.canDrawOverlays(this)) return
+    if (cardView?.isAttachedToWindow == true || bubbleView?.isAttachedToWindow == true) return
+    if (cardView != null) {
+      generation++
+      cancelAutoAction()
+      speechController.cancel()
+      removeCardView()
     }
+    if (bubbleView != null) removeBubbleView()
+    attachBubbleView()
   }
 
-  // ---------------------------------------------------------------------------
-  // Headless voice capture when the main app was swiped away from Recents
-  // ---------------------------------------------------------------------------
-
-  private data class HeadlessDraft(
-    val id: String,
-    val transcript: String,
-    val tapMs: Long,
-    val language: String
-  )
-
-  private fun handleHeadlessCapture(rawTranscript: String, tapMs: Long, language: String) {
-    val cleaned = rawTranscript.trim()
-    if (cleaned.length < 2 || cleaned.length > 300) {
-      renderStructuredCard(
-        mode = "reject",
-        confirmationId = UUID.randomUUID().toString(),
-        headline = "That doesn't look like a task",
-        subtitle = "Try: \"Call the electrician tomorrow at 5\"",
-        transcript = cleaned,
-        badge = "",
-        autoSaveMs = 4000L,
-        taskId = null,
-        candidates = null,
-        headlessCapture = null
-      )
-      return
-    }
-
-    val titlePreview = HeadlessDueParser.cleanTitle(cleaned)
-    val draft = HeadlessDraft(
-      id = UUID.randomUUID().toString(),
-      transcript = cleaned,
-      tapMs = tapMs,
-      language = language
-    )
-
-    renderStructuredCard(
-      mode = "confirm",
-      confirmationId = draft.id,
-      headline = titlePreview,
-      subtitle = "Quick capture · Details parsed when app opens",
-      transcript = cleaned,
-      badge = "",
-      autoSaveMs = 3000L,
-      taskId = null,
-      candidates = null,
-      headlessCapture = draft
-    )
-  }
-
-  private fun commitHeadlessDraft(draft: HeadlessDraft) {
-    BubbleOverlayState.enqueueHeadlessCapture(
-      this,
-      draft.id,
-      draft.transcript,
-      draft.tapMs,
-      draft.language
-    )
-    val titleText = HeadlessDueParser.cleanTitle(draft.transcript)
-    val dueMs = HeadlessDueParser.extractDueMillis(draft.transcript)
-    val subtitleText = if (dueMs != null && dueMs > System.currentTimeMillis() + 5_000L) {
-      val reminders = mutableListOf<TaskReminderScheduler.ScheduledReminder>()
-      val preMs = dueMs - 15 * 60_000L
-      if (preMs > System.currentTimeMillis() + 10_000L) {
-        reminders.add(
-          TaskReminderScheduler.ScheduledReminder(
-            reminderId = "${draft.id}::upcoming",
-            taskId = draft.id,
-            kind = "upcoming",
-            title = when (draft.language) {
-              "hi-IN" -> "15 मि. में कार्य है"
-              "mr-IN" -> "15 मि. मध्ये काम आहे"
-              else -> "Due in 15 min"
-            },
-            body = titleText,
-            triggerAtMs = preMs,
-            channelId = TaskReminderScheduler.CHANNEL_UPCOMING,
-            actionDoneLabel = tr("done"),
-            actionSnooze15Label = "+15m",
-            actionSnooze1hLabel = "+1h",
-            dueTitle = when (draft.language) {
-              "hi-IN" -> "कार्य का समय हो गया"
-              "mr-IN" -> "कामाची वेळ झाली आहे"
-              else -> "Task due now"
-            }
-          )
-        )
+  private fun processVoice(transcript: String, prepare: () -> OverlayTaskStore.Plan) {
+    if (destroyed) return
+    cancelAutoAction()
+    val ticket = ++generation
+    showParsingCard(transcript)
+    worker.execute {
+      val result = runCatching { prepare() }
+      mainHandler.post {
+        if (ticket != generation || destroyed || cardView == null) return@post
+        val plan = result.getOrNull()
+        if (plan == null || VoiceSettings.read(this) == null) {
+          showErrorCard("task", "Couldn’t confirm that task. Please try again.")
+        } else renderStructuredCard(plan)
       }
-      reminders.add(
-        TaskReminderScheduler.ScheduledReminder(
-          reminderId = "${draft.id}::due",
-          taskId = draft.id,
-          kind = "due",
-          title = when (draft.language) {
-            "hi-IN" -> "कार्य का समय हो गया"
-            "mr-IN" -> "कामाची वेळ झाली आहे"
-            else -> "Task due now"
-          },
-          body = titleText,
-          triggerAtMs = dueMs,
-          channelId = TaskReminderScheduler.CHANNEL_DUE,
-          actionDoneLabel = tr("done"),
-          actionSnooze15Label = "+15m",
-          actionSnooze1hLabel = "+1h",
-          dueTitle = when (draft.language) {
-            "hi-IN" -> "कार्य का समय हो गया"
-            "mr-IN" -> "कामाची वेळ झाली आहे"
-            else -> "Task due now"
+    }
+  }
+
+  private fun commit(plan: OverlayTaskStore.Plan, undo: Boolean, expected: Int) {
+    if (expected != generation || destroyed || cardView?.isAttachedToWindow != true) return
+    cancelAutoAction()
+    val ticket = ++generation
+    val tapMs = currentTapTimestampMs
+    showParsingCard(plan.transcript)
+    worker.execute {
+      val result = runCatching {
+        check(undo || VoiceSettings.read(this) != null && BubbleOverlayState.isEnabled(this))
+        store.commit(plan, undo, tapMs)
+      }
+      mainHandler.post {
+        if (ticket != generation || destroyed || cardView == null) return@post
+        when {
+          result.isFailure -> showErrorCard("save", if (undo) "Couldn’t undo. Check the task in Bubble."
+            else "Couldn’t save. Check the task and try again.")
+          undo -> {
+            android.widget.Toast.makeText(this, result.getOrThrow().ifBlank { tr("undo") + " ✓" },
+              android.widget.Toast.LENGTH_SHORT).show()
+            collapseCardToBubble()
           }
-        )
-      )
-      TaskReminderScheduler.scheduleForTask(this, draft.id, reminders)
-      "Saved · Reminder scheduled"
-    } else {
-      "Saved to inbox"
+          else -> renderStructuredCard(plan, true, result.getOrThrow())
+        }
+      }
     }
-    renderStructuredCard(
-      mode = "saved",
-      confirmationId = draft.id,
-      headline = titleText,
-      subtitle = subtitleText,
-      transcript = "",
-      badge = "",
-      autoSaveMs = 5000L,
-      taskId = null,
-      candidates = null,
-      headlessCapture = draft
-    )
   }
-
-  // ---------------------------------------------------------------------------
-  // FLOATING BUBBLE VIEW (Hardware-inspired matte disc + vector mic + vermilion dot)
-  // ---------------------------------------------------------------------------
 
   private inner class BubbleMicView(context: Context) : View(context) {
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -688,6 +509,23 @@ class BubbleOverlayService : Service() {
       style = Paint.Style.FILL
       color = COLOR_ACCENT
     }
+    // Keep the shaders tied to view size. Dragging the overlay allocates no paint objects.
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+      super.onSizeChanged(w, h, oldw, oldh)
+      if (w == 0 || h == 0) return
+      bgPaint.shader = android.graphics.RadialGradient(
+        w * 0.36f, h * 0.28f, w * 0.75f,
+        intArrayOf(0xFFFFF6D4.toInt(), 0xFFFFEDC3.toInt(), 0xFFFFCE8C.toInt(), 0xFFFF995F.toInt()),
+        floatArrayOf(0f, 0.30f, 0.68f, 1f), android.graphics.Shader.TileMode.CLAMP
+      )
+      rimPaint.shader = android.graphics.SweepGradient(w/2f, h/2f,
+        intArrayOf(0xFFFFEDC3.toInt(), 0xFFFFB372.toInt(), 0xFFDF734C.toInt(),
+          Color.WHITE, 0xFFFFD4A0.toInt(), 0xFFFFEDC3.toInt()), null)
+      dotPaint.color = COLOR_SUCCESS
+      micPaint.color = COLOR_ON_ACCENT
+      micPaint.clearShadowLayer()
+    }
+
     private val capsuleRect = RectF()
     private val arcRect = RectF()
 
@@ -697,7 +535,7 @@ class BubbleOverlayService : Service() {
       val cy = height / 2f
       val radius = min(width, height) / 2f - dpF(2f)
 
-      // Matte obsidian circle + crisp hairline rim
+      // Glass shell and iridescent rim
       canvas.drawCircle(cx, cy, radius, bgPaint)
       canvas.drawCircle(cx, cy, radius, rimPaint)
 
@@ -719,13 +557,14 @@ class BubbleOverlayService : Service() {
       canvas.drawLine(cx, stemTop, cx, stemBottom, micPaint)
       canvas.drawLine(cx - dpF(3.5f), stemBottom, cx + dpF(3.5f), stemBottom, micPaint)
 
-      // Tactile vermilion indicator dot (top-right)
+      // Mint accent
       canvas.drawCircle(cx + dpF(11f), cy - dpF(11f), dpF(3.2f), dotPaint)
     }
   }
 
   private fun attachBubbleView() {
-    if (bubbleView != null || !Settings.canDrawOverlays(this)) return
+    if (destroyed || cardView != null || bubbleView != null || !Settings.canDrawOverlays(this) ||
+      !BubbleOverlayState.isVisiblePref(this) || !BubbleOverlayState.isEnabled(this)) return
 
     val sizePx = dp(54)
     val screenWidth = resources.displayMetrics.widthPixels
@@ -781,8 +620,7 @@ class BubbleOverlayService : Service() {
           startX = params.x
           startY = params.y
           moved = false
-          container.scaleX = 0.93f
-          container.scaleY = 0.93f
+          container.animate().scaleX(0.91f).scaleY(0.91f).setDuration(85L).start()
           true
         }
 
@@ -806,8 +644,7 @@ class BubbleOverlayService : Service() {
         }
 
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-          container.scaleX = 1f
-          container.scaleY = 1f
+          container.animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
           if (!moved && event.action == MotionEvent.ACTION_UP) {
             onBubbleTapped()
           } else {
@@ -821,6 +658,7 @@ class BubbleOverlayService : Service() {
     }
 
     try {
+      container.addOnAttachStateChangeListener(attachmentListener)
       windowManager.addView(container, params)
       bubbleView = container
       bubbleParams = params
@@ -828,16 +666,9 @@ class BubbleOverlayService : Service() {
       Log.w(TAG, "Failed to attach bubble view; retrying shortly", e)
       bubbleView = null
       bubbleParams = null
-      mainHandler.postDelayed({
-        if (bubbleView == null && cardView == null && BubbleOverlayState.isVisiblePref(this)) {
-          try {
-            windowManager.addView(container, params)
-            bubbleView = container
-            bubbleParams = params
-          } catch (_: Exception) {
-          }
-        }
-      }, 1200L)
+      mainHandler.removeCallbacks(retryAttachment)
+      mainHandler.postDelayed(retryAttachment, retryDelay)
+      retryDelay = min(retryDelay * 2, 30000L)
     }
   }
 
@@ -886,6 +717,7 @@ class BubbleOverlayService : Service() {
   // ---------------------------------------------------------------------------
 
   private fun onBubbleTapped() {
+    if (cardView != null || destroyed) return
     ensureMicForegroundType()
     currentTapTimestampMs = System.currentTimeMillis()
     BubbleOverlayState.emitBridgeEvent(this, "opened") {
@@ -893,6 +725,7 @@ class BubbleOverlayService : Service() {
     }
     removeBubbleView()
     showListeningCard()
+    if (cardView == null) return
     speechController.startListening(BubbleOverlayState.getLanguage(this))
   }
 
@@ -930,6 +763,7 @@ class BubbleOverlayService : Service() {
     }
 
     try {
+      view.addOnAttachStateChangeListener(attachmentListener)
       windowManager.addView(view, params)
       cardView = view
       cardParams = params
@@ -955,10 +789,8 @@ class BubbleOverlayService : Service() {
   }
 
   private fun collapseCardToBubble() {
-    cancelParsingTimeout()
+    generation++
     cancelAutoAction()
-    waitingForJsParsing = false
-    pendingFallbackTranscript = null
     speechController.cancel()
     removeCardView()
     if (BubbleOverlayState.isVisiblePref(this)) {
@@ -1017,7 +849,6 @@ class BubbleOverlayService : Service() {
         )
       )
       setOnClickListener {
-        cancelParsingTimeout()
         cancelAutoAction()
         speechController.cancel()
         openMainApp(taskId)
@@ -1113,8 +944,6 @@ class BubbleOverlayService : Service() {
   private fun showListeningCard() {
     cancelAutoAction()
     val card = createCardShell()
-    val lang = BubbleOverlayState.getLanguage(this)
-
     val headerRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -1137,7 +966,6 @@ class BubbleOverlayService : Service() {
         eqContainer.addView(this, lp)
       }
     }
-    eqBars = bars
 
     val statusText = TextView(this).apply {
       text = tr("starting_mic")
@@ -1146,10 +974,9 @@ class BubbleOverlayService : Service() {
       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
-    listeningStatusView = statusText
 
     val langLabel = TextView(this).apply {
-      text = lang
+      text = "Gemini · 20s"
       setTextColor(COLOR_TEXT_MUTED)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       setPadding(0, 0, dp(10), 0)
@@ -1173,7 +1000,6 @@ class BubbleOverlayService : Service() {
       maxLines = 4
       ellipsize = TextUtils.TruncateAt.END
     }
-    listeningTranscriptView = transcriptView
     card.addView(transcriptView)
 
     val btnRow = LinearLayout(this).apply {
@@ -1193,6 +1019,9 @@ class BubbleOverlayService : Service() {
     card.addView(btnRow)
 
     mountCardView(card)
+    eqBars = bars
+    listeningStatusView = statusText
+    listeningTranscriptView = transcriptView
   }
 
   private fun animateEqualizer(rmsdB: Float) {
@@ -1242,7 +1071,6 @@ class BubbleOverlayService : Service() {
   }
 
   private fun showErrorCard(code: String, userMessage: String) {
-    cancelParsingTimeout()
     cancelAutoAction()
     val card = createCardShell()
 
@@ -1277,6 +1105,14 @@ class BubbleOverlayService : Service() {
     row.addView(closeBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
 
     when {
+      code == "consent" -> {
+        val open = buildOverlayButton(tr("open_app"), isPrimary = true) {
+          openMainApp(null)
+          collapseCardToBubble()
+        }
+        row.addView(open, LinearLayout.LayoutParams(0, dp(46), 1f))
+      }
+
       code == "permission_revoked" -> {
         val settingsBtn = buildOverlayButton(tr("settings"), isPrimary = true) {
           val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -1289,7 +1125,7 @@ class BubbleOverlayService : Service() {
         row.addView(settingsBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
       }
 
-      !micFgsActive || code == "parse_timeout" -> {
+      !micFgsActive || code == "save" -> {
         val openBtn = buildOverlayButton(tr("open_app"), isPrimary = false) {
           openMainApp(null)
           collapseCardToBubble()
@@ -1318,27 +1154,19 @@ class BubbleOverlayService : Service() {
     mountCardView(card)
   }
 
-  private fun emitAction(action: String, confirmationId: String, taskId: String?) {
-    BubbleOverlayState.emitBridgeEvent(this, "action") {
-      putExtra("action", action)
-      putExtra("confirmationId", confirmationId)
-      putExtra("taskId", taskId.orEmpty())
-    }
-  }
-
-  private fun renderStructuredCard(
-    mode: String,
-    confirmationId: String,
-    headline: String,
-    subtitle: String,
-    transcript: String,
-    badge: String,
-    autoSaveMs: Long,
-    taskId: String?,
-    candidates: JSONArray?,
-    headlessCapture: HeadlessDraft?
-  ) {
+  private fun renderStructuredCard(plan: OverlayTaskStore.Plan, saved: Boolean = false, subtitle: String = "") {
     cancelAutoAction()
+    val ticket = generation
+    val mode = when {
+      saved -> "saved"
+      plan.choices.isNotEmpty() -> "clarify"
+      plan.intent == "delete_task" -> "confirm_delete"
+      else -> "confirm"
+    }
+    val headline = plan.title
+    val transcript = plan.transcript
+    val badge = if (!saved && plan.delay > 0) "${plan.delay / 1000}s" else ""
+    val autoSave = plan.delay > 0 && !saved
     val card = createCardShell()
 
     val topRow = LinearLayout(this).apply {
@@ -1346,7 +1174,11 @@ class BubbleOverlayService : Service() {
       gravity = Gravity.CENTER_VERTICAL
     }
     val modeLabel = when (mode) {
-      "confirm" -> tr("saving_task")
+      "confirm" -> if (plan.delay > 0) tr("saving_task") else when (BubbleOverlayState.getLanguage(this)) {
+        "mr-IN" -> "जतन करण्यापूर्वी तपासा"
+        "hi-IN" -> "सेव करने से पहले जाँचें"
+        else -> "Check before saving"
+      }
       "confirm_delete" -> tr("delete_task")
       "clarify" -> tr("which_task")
       "reject" -> tr("not_a_task")
@@ -1412,167 +1244,84 @@ class BubbleOverlayService : Service() {
       card.addView(transcriptView)
     }
 
-    when (mode) {
-      "confirm" -> {
-        val progressBg = FrameLayout(this).apply {
-          background = GradientDrawable().apply {
-            cornerRadius = dp(2).toFloat()
-            setColor(COLOR_ELEVATED)
-          }
-        }
-        val progressFill = View(this).apply {
-          background = GradientDrawable().apply {
-            cornerRadius = dp(2).toFloat()
-            setColor(COLOR_ACCENT)
-          }
-        }
-        progressBg.addView(
-          progressFill,
-          FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(2))
-        )
-        card.addView(
-          progressBg,
-          LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2)).apply {
-            bottomMargin = dp(12)
-          }
-        )
-
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val undoBtn = buildOverlayButton(tr("cancel"), isPrimary = false) {
-          cancelAutoAction()
-          if (headlessCapture == null) emitAction("cancel", confirmationId, taskId)
-          collapseCardToBubble()
-        }
-        val editBtn = buildOverlayButton(tr("edit"), isPrimary = false) {
-          cancelAutoAction()
-          if (headlessCapture != null) {
-            openMainAppWithTranscript(headlessCapture.transcript, headlessCapture.tapMs)
-          } else {
-            emitAction("edit", confirmationId, taskId)
-            openMainApp(taskId)
-          }
-          collapseCardToBubble()
-        }
-        val saveBtn = buildOverlayButton(tr("save"), isPrimary = true) {
-          cancelAutoAction()
-          if (headlessCapture != null) {
-            commitHeadlessDraft(headlessCapture)
-          } else {
-            emitAction("save", confirmationId, taskId)
-          }
-        }
-
-        btnRow.addView(undoBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
-        btnRow.addView(editBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
-        btnRow.addView(saveBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
-        card.addView(btnRow)
-
-        val delay = if (autoSaveMs > 0) autoSaveMs else 3000L
-        startProgressCountdown(progressBg, progressFill, delay) {
-          if (headlessCapture != null) {
-            commitHeadlessDraft(headlessCapture)
-          } else {
-            emitAction("save", confirmationId, taskId)
-          }
-        }
+    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    fun button(label: String, primary: Boolean = false, danger: Boolean = false, action: () -> Unit) {
+      row.addView(buildOverlayButton(tr(label), primary, danger) {
+        if (ticket == generation) action()
+      }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { if (row.childCount > 0) marginStart = dp(6) })
+    }
+    if (!saved && plan.intent == "create_task") {
+      val language = BubbleOverlayState.getLanguage(this)
+      val modes = listOf("smart", "gentle", "standard", "important", "voice", "silent")
+      val names = when (language) {
+        "mr-IN" -> listOf("स्मार्ट", "सौम्य", "नेहमीची", "महत्त्वाची", "बोलून", "मूक")
+        "hi-IN" -> listOf("स्मार्ट", "हल्की", "सामान्य", "ज़रूरी", "बोलकर", "मौन")
+        else -> listOf("Smart", "Gentle", "Standard", "Important", "Voice", "Silent")
       }
-
-      "confirm_delete" -> {
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val cancelBtn = buildOverlayButton(tr("cancel"), isPrimary = false) {
-          emitAction("cancel", confirmationId, taskId)
-          collapseCardToBubble()
-        }
-        val deleteBtn = buildOverlayButton(tr("delete"), isPrimary = true, isDanger = true) {
-          emitAction("confirm_delete", confirmationId, taskId)
-        }
-        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(deleteBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
-        card.addView(btnRow)
-      }
-
-      "clarify" -> {
-        if (candidates != null) {
-          for (i in 0 until min(candidates.length(), 4)) {
-            val item = candidates.optJSONObject(i) ?: continue
-            val cid = item.optString("id")
-            val ctitle = item.optString("title")
-            val pickBtn = buildOverlayButton(ctitle, isPrimary = false) {
-              emitAction("select_candidate", confirmationId, cid)
-            }
-            card.addView(
-              pickBtn,
-              LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
-                bottomMargin = dp(6)
-              }
-            )
-          }
-        }
-        val cancelBtn = buildOverlayButton(tr("cancel"), isPrimary = false) {
-          emitAction("cancel", confirmationId, null)
-          collapseCardToBubble()
-        }
-        card.addView(cancelBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
-      }
-
-      "saved" -> {
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val undoBtn = buildOverlayButton(tr("undo"), isPrimary = false) {
+      for (change in plan.changes) {
+        val task = change.after ?: continue
+        if (task.getAsString("due") == null) continue
+        val mode = AlertProfile.resolve(task.getAsString("alert_mode"), plan.defaultMode,
+          task.getAsString("priority"), task.getAsString("category"))
+        val label = task.getAsString("title").take(23) + "  ·  " + names[modes.indexOf(mode)] + "  ▾"
+        card.addView(buildOverlayButton(label, false) {
+          if (ticket != generation) return@buildOverlayButton
+          generation++
           cancelAutoAction()
-          if (headlessCapture != null) {
-            BubbleOverlayState.removeHeadlessCapture(this, headlessCapture.id)
-            TaskReminderScheduler.cancelForTask(this, headlessCapture.id)
-          } else {
-            emitAction("undo", confirmationId, taskId)
+          val picker = createCardShell()
+          val paused = plan.copy(delay = 0)
+          val notice = when (language) {
+            "mr-IN" -> "बोलून निवडल्यास फोन लॉक असतानाही कामाचे नाव ऐकू येईल."
+            "hi-IN" -> "बोलकर चुनने पर लॉक स्क्रीन पर भी काम का नाम सुनाई देगा।"
+            else -> "Voice reads the task aloud, even when locked."
           }
-          collapseCardToBubble()
-        }
-        btnRow.addView(undoBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
-
-        if (!taskId.isNullOrBlank()) {
-          val editBtn = buildOverlayButton(tr("edit"), isPrimary = true) {
-            cancelAutoAction()
-            emitAction("edit", confirmationId, taskId)
-            openMainApp(taskId)
-            collapseCardToBubble()
+          picker.addView(TextView(this).apply {
+            text = notice
+            setTextColor(COLOR_TEXT_SECONDARY)
+            setPadding(0, dp(6), 0, dp(12))
+          })
+          modes.forEachIndexed { i, option ->
+            picker.addView(buildOverlayButton(names[i], option == mode) {
+              task.put("alert_mode", option)
+              renderStructuredCard(paused)
+            }, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(6) })
           }
-          btnRow.addView(editBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
-        } else {
-          val okBtn = buildOverlayButton(tr("done"), isPrimary = true) {
-            collapseCardToBubble()
-          }
-          btnRow.addView(okBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
-        }
-        card.addView(btnRow)
-
-        val undoWindow = if (autoSaveMs > 0) autoSaveMs else 5000L
-        scheduleAutoAction(undoWindow) {
-          collapseCardToBubble()
-        }
-      }
-
-      else -> {
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val retryBtn = buildOverlayButton(tr("try_again"), isPrimary = true) {
-          cancelAutoAction()
-          currentTapTimestampMs = System.currentTimeMillis()
-          showListeningCard()
-          speechController.startListening(BubbleOverlayState.getLanguage(this))
-        }
-        val dismissBtn = buildOverlayButton(tr("dismiss"), isPrimary = false) {
-          collapseCardToBubble()
-        }
-        btnRow.addView(dismissBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(retryBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
-        card.addView(btnRow)
-
-        scheduleAutoAction(4500L) {
-          collapseCardToBubble()
-        }
+          picker.addView(buildOverlayButton(tr("cancel"), false) { renderStructuredCard(paused) })
+          mountCardView(android.widget.ScrollView(this).apply { addView(picker) })
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
       }
     }
-
-    mountCardView(card)
+    val track = FrameLayout(this).apply { setBackgroundColor(COLOR_ELEVATED) }
+    val fill = View(this).apply { setBackgroundColor(COLOR_ACCENT) }
+    if (saved) {
+      button("undo") { commit(plan, true, ticket) }
+      val id = plan.changes.singleOrNull()?.takeIf { it.after != null }?.id
+      if (id != null) button("edit") { collapseCardToBubble(); openMainApp(id) }
+      button("done", true) { collapseCardToBubble() }
+    } else {
+      button("cancel") { collapseCardToBubble() }
+      if (plan.choices.isNotEmpty()) {
+        for (choice in plan.choices) {
+          val label = listOfNotNull(choice.getAsString("title"), choice.getAsString("due")).joinToString(" · ")
+          card.addView(buildOverlayButton(label, false) {
+            if (ticket == generation) processVoice(transcript) { store.reparse(transcript, currentTapTimestampMs, plan, choice) }
+          }, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(6) })
+        }
+      } else {
+        if (autoSave) {
+          track.addView(fill, FrameLayout.LayoutParams(-1, dp(3)))
+          card.addView(track, LinearLayout.LayoutParams(-1, dp(3)).apply { bottomMargin = dp(12) })
+        }
+        button("edit") { editTranscript(plan) }
+        val delete = mode == "confirm_delete"
+        button(if (delete) "delete" else "save", true, delete) { commit(plan, false, ticket) }
+      }
+    }
+    card.addView(row)
+    mountCardView(android.widget.ScrollView(this).apply { addView(card) })
+    if (cardView == null) return
+    if (saved) scheduleAutoAction(5000L) { collapseCardToBubble() }
+    else if (autoSave) startProgressCountdown(track, fill, plan.delay) { commit(plan, false, ticket) }
   }
 
   private fun buildOverlayButton(
@@ -1587,7 +1336,7 @@ class BubbleOverlayService : Service() {
       else -> COLOR_ELEVATED
     }
     val fgColor = when {
-      isPrimary && !isDanger -> COLOR_ON_ACCENT
+      isPrimary || isDanger -> COLOR_ON_ACCENT
       else -> COLOR_TEXT_PRIMARY
     }
     return TextView(this).apply {
@@ -1618,6 +1367,7 @@ class BubbleOverlayService : Service() {
     onFinish: () -> Unit
   ) {
     track.post {
+      if (!track.isAttachedToWindow) return@post
       val fullWidth = max(track.width, dp(240))
       countdownAnimator = ValueAnimator.ofInt(fullWidth, 0).apply {
         duration = durationMs
@@ -1666,17 +1416,36 @@ class BubbleOverlayService : Service() {
     }
   }
 
-  private fun openMainAppWithTranscript(transcript: String, tapMs: Long) {
-    val uri = Uri.parse(
-      "bubbleai:///?transcript=${Uri.encode(transcript)}&tapMs=$tapMs"
-    )
-    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-      setPackage(packageName)
-      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+  private fun editTranscript(plan: OverlayTaskStore.Plan) {
+    generation++
+    cancelAutoAction()
+    val card = createCardShell()
+    val input = android.widget.EditText(this).apply {
+      setText(plan.transcript)
+      setSelection(text.length)
+      setTextColor(COLOR_TEXT_PRIMARY)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+      filters = arrayOf(android.text.InputFilter.LengthFilter(300))
+      setSingleLine(false)
+      maxLines = 5
+      importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+      imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     }
-    try {
-      startActivity(intent)
-    } catch (_: Exception) {
+    card.addView(input)
+    val row = LinearLayout(this)
+    row.addView(buildOverlayButton(tr("cancel"), false) { collapseCardToBubble() },
+      LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
+    row.addView(buildOverlayButton(tr("done"), true) {
+      val text = input.text.toString().trim()
+      if (text == plan.transcript) renderStructuredCard(plan.copy(delay = 0))
+      else if (text.isNotBlank()) processVoice(text) { store.reparse(text, currentTapTimestampMs) }
+    }, LinearLayout.LayoutParams(0, dp(46), 1f))
+    card.addView(row)
+    mountCardView(card)
+    input.requestFocus()
+    input.post {
+      if (input.isAttachedToWindow) getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        .showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
     }
   }
 

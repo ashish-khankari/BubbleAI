@@ -1,28 +1,5 @@
 import { requireOptionalNativeModule, EventEmitter } from "expo-modules-core";
 
-export interface OverlayCandidateItem {
-  id: string;
-  title: string;
-}
-
-export interface OverlayCardPayload {
-  mode:
-    | "confirm"
-    | "confirm_delete"
-    | "clarify"
-    | "reject"
-    | "saved"
-    | "error";
-  confirmationId: string;
-  headline: string;
-  subtitle?: string;
-  transcript: string;
-  badge?: string;
-  autoSaveMs?: number;
-  taskId?: string;
-  candidates?: OverlayCandidateItem[];
-}
-
 export interface HeadlessCaptureItem {
   id: string;
   transcript: string;
@@ -30,28 +7,16 @@ export interface HeadlessCaptureItem {
   language: string;
 }
 
-export interface BubbleTranscriptEvent {
-  transcript: string;
-  tapTimestampMs: number;
-  language: string;
-}
+export type VoiceCaptureEvent =
+  | { type: "ready" | "processing" }
+  | { type: "level"; value: number }
+  | { type: "error"; code: string; message: string }
+  | { type: "result"; transcript: string; result: string };
 
 export interface BubbleOpenedEvent {
   timestampMs: number;
 }
 
-export interface BubbleOverlayActionEvent {
-  action:
-    | "save"
-    | "cancel"
-    | "edit"
-    | "undo"
-    | "confirm_delete"
-    | "select_candidate"
-    | "retry";
-  confirmationId: string;
-  taskId?: string;
-}
 
 export interface BubbleStateChangedEvent {
   running: boolean;
@@ -85,15 +50,20 @@ export interface PendingNotificationAction {
 }
 
 type BubbleOverlayEvents = {
+  onVoiceCapture: (event: VoiceCaptureEvent) => void;
   onBubbleOpened: (event: BubbleOpenedEvent) => void;
-  onTranscriptReady: (event: BubbleTranscriptEvent) => void;
-  onOverlayAction: (event: BubbleOverlayActionEvent) => void;
+  onOverlayTasksChanged: (event: { recentTaskId: string }) => void;
   onBubbleStateChanged: (event: BubbleStateChangedEvent) => void;
   onSpeechError: (event: BubbleSpeechErrorEvent) => void;
   onNotificationAction: (event: PendingNotificationAction) => void;
 };
 
 interface NativeBubbleOverlayModule {
+  voiceEnabled(): Promise<boolean>;
+  configureVoice(json: string): Promise<void>;
+  startVoice(language: string): Promise<void>;
+  finishVoice(): Promise<void>;
+  cancelVoice(): Promise<void>;
   hasOverlayPermission(): Promise<boolean>;
   openOverlayPermissionSettings(): Promise<void>;
   hasMicrophonePermission(): Promise<boolean>;
@@ -112,12 +82,14 @@ interface NativeBubbleOverlayModule {
   isBubbleRunning(): Promise<boolean>;
   updateLanguage(language: string): Promise<void>;
   updateBiasingHints(hints: string[]): Promise<void>;
-  showOverlayCard(payloadJson: string): Promise<void>;
-  dismissOverlayCard(): Promise<void>;
   consumePendingCaptures(): Promise<string>;
   showRejectionNotification(message: string): Promise<void>;
   canScheduleExactAlarms(): Promise<boolean>;
   openExactAlarmSettings(): Promise<void>;
+  alertDiagnostics(): Promise<string>;
+  previewAlert(tone: string, mode: string): Promise<void>;
+  openAlertSettings(tone: string, mode: string): Promise<void>;
+  acknowledgeReminder(taskId: string): Promise<void>;
   scheduleTaskReminders(taskId: string, remindersJson: string): Promise<void>;
   cancelTaskReminders(taskId: string): Promise<void>;
   cancelAllTaskReminders(): Promise<void>;
@@ -145,6 +117,24 @@ const emitter = NativeModule
 export const isBubbleOverlayAvailable = Boolean(NativeModule);
 
 export const BubbleOverlay = {
+  async alertDiagnostics() {
+    const result = await NativeModule?.alertDiagnostics?.();
+    return result ? JSON.parse(result) as { volume: number; quiet: boolean; blocked: boolean; muted: boolean; voice: boolean; notifications: boolean; vibrate: boolean } : null;
+  },
+  async previewAlert(tone: string, mode: string) { await NativeModule?.previewAlert?.(tone, mode); },
+  async openAlertSettings(tone: string, mode: string) { await NativeModule?.openAlertSettings?.(tone, mode); },
+  async acknowledgeReminder(taskId: string) { await NativeModule?.acknowledgeReminder?.(taskId); },
+  async voiceEnabled() { return await NativeModule?.voiceEnabled?.() ?? false; },
+  async configureVoice(config: string) {
+    if (!NativeModule?.configureVoice) throw new Error("Update the Android build for AI voice");
+    await NativeModule.configureVoice(config);
+  },
+  async startVoice(language: string) {
+    if (!NativeModule?.startVoice) throw new Error("AI voice unavailable");
+    await NativeModule.startVoice(language);
+  },
+  async finishVoice() { await NativeModule?.finishVoice?.(); },
+  async cancelVoice() { await NativeModule?.cancelVoice?.(); },
   async hasOverlayPermission(): Promise<boolean> {
     if (!NativeModule) return false;
     return NativeModule.hasOverlayPermission();
@@ -233,16 +223,6 @@ export const BubbleOverlay = {
   async updateBiasingHints(hints: string[]): Promise<void> {
     if (!NativeModule) return;
     await NativeModule.updateBiasingHints(hints);
-  },
-
-  async showOverlayCard(payload: OverlayCardPayload): Promise<void> {
-    if (!NativeModule) return;
-    await NativeModule.showOverlayCard(JSON.stringify(payload));
-  },
-
-  async dismissOverlayCard(): Promise<void> {
-    if (!NativeModule) return;
-    await NativeModule.dismissOverlayCard();
   },
 
   async consumePendingCaptures(): Promise<HeadlessCaptureItem[]> {

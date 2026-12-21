@@ -1,0 +1,21 @@
+// Firebase Auth 25 ships Kotlin 2.4 metadata. Keep its Java API behind this
+// library so Expo 52's Kotlin compiler only sees Tasks and ordinary Java types.
+apply plugin: 'com.android.library'
+group = 'com.bubbleai.auth'
+version = '1.0.0'
+
+android {
+    namespace 'com.bubbleai.identity'
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdkVersion 29 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
+    implementation 'com.google.firebase:firebase-auth'
+    api 'com.google.android.gms:play-services-tasks:18.2.0'
+}

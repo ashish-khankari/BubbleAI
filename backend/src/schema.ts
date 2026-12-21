@@ -80,6 +80,8 @@ export type OpenTaskRef = z.infer<typeof OpenTaskRefSchema>;
 
 export const ParseRequestSchema = z.object({
   transcript: z.string(),
+  purpose: z.enum(["command", "due_only"]).optional(),
+  recent_task_id: z.string().trim().min(1).max(64).optional(),
   now_iso: z.string().refine(isValidIsoDateTime, "Invalid ISO-8601 now_iso"),
   timezone: z.string().trim().min(1).max(64).default("Asia/Kolkata"),
   language: LanguageModeSchema.default("en-IN"),
@@ -93,6 +95,7 @@ export const ParsedTaskSchema = z.object({
     .string()
     .refine(isValidIsoDateTime, "Invalid ISO-8601 due date")
     .nullable(),
+  reminder_minutes_before: z.number().int().min(0).max(10080).nullable().optional(),
   priority: TaskPrioritySchema,
   category: TaskCategorySchema.optional().default("personal"),
   recurrence: TaskRecurrenceSchema.optional().default("none"),
@@ -154,9 +157,10 @@ export const GEMINI_RESPONSE_JSON_SCHEMA = {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        required: ["title", "due", "priority", "category", "recurrence", "notes"],
+        required: ["title", "due", "priority", "category", "recurrence", "notes", "reminder_minutes_before"],
         properties: {
           title: { type: "STRING" },
+          reminder_minutes_before: { type: "INTEGER", nullable: true },
           due: { type: "STRING", nullable: true },
           priority: {
             type: "STRING",

@@ -117,8 +117,9 @@ object BubbleOverlayState {
 
   private fun updateState(context: Context, transform: (PersistedState) -> PersistedState) {
     synchronized(fileLock) {
-      val next = transform(readState(context))
-      writeStateLocked(context, next)
+      java.io.RandomAccessFile(File(context.filesDir, "bubble-state.lock"), "rw").use { file ->
+        file.channel.lock().use { writeStateLocked(context, transform(readState(context))) }
+      }
     }
   }
 
@@ -179,47 +180,7 @@ object BubbleOverlayState {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Durable queue for voice tasks captured while the main RN process was killed
-  // ---------------------------------------------------------------------------
-
-  fun enqueueHeadlessCapture(
-    context: Context,
-    id: String,
-    transcript: String,
-    tapTimestampMs: Long,
-    language: String
-  ) = synchronized(fileLock) {
-    try {
-      val arr = readCapturesLocked(context)
-      arr.put(
-        JSONObject().apply {
-          put("id", id)
-          put("transcript", transcript)
-          put("tapTimestampMs", tapTimestampMs)
-          put("language", language)
-        }
-      )
-      writeCapturesLocked(context, arr)
-    } catch (_: Exception) {
-    }
-  }
-
-  fun removeHeadlessCapture(context: Context, id: String) = synchronized(fileLock) {
-    try {
-      val arr = readCapturesLocked(context)
-      val filtered = JSONArray()
-      for (i in 0 until arr.length()) {
-        val item = arr.optJSONObject(i) ?: continue
-        if (item.optString("id") != id) {
-          filtered.put(item)
-        }
-      }
-      writeCapturesLocked(context, filtered)
-    } catch (_: Exception) {
-    }
-  }
-
+  // Read-only migration for captures saved by previous releases.
   fun consumeHeadlessCapturesJson(context: Context): String = synchronized(fileLock) {
     val arr = readCapturesLocked(context)
     if (arr.length() > 0) {
@@ -331,42 +292,4 @@ object BubbleOverlayState {
     }
   }
 
-  /**
-   * Sends a spoken transcript to the React Native process via an ordered broadcast.
-   * `onResult(true)` fires if BubbleOverlayModule is alive and accepted it;
-   * `onResult(false)` fires immediately when the main app process was killed.
-   */
-  fun emitTranscriptOrdered(
-    context: Context,
-    transcript: String,
-    tapTimestampMs: Long,
-    language: String,
-    handler: Handler = Handler(Looper.getMainLooper()),
-    onResult: (handledByJs: Boolean) -> Unit
-  ) {
-    val intent = Intent(ACTION_BRIDGE_EVENT).apply {
-      setPackage(context.packageName)
-      putExtra(EXTRA_EVENT_TYPE, "transcript")
-      putExtra("transcript", transcript)
-      putExtra("tapTimestampMs", tapTimestampMs)
-      putExtra("language", language)
-    }
-    try {
-      context.sendOrderedBroadcast(
-        intent,
-        null,
-        object : BroadcastReceiver() {
-          override fun onReceive(ctx: Context?, i: Intent?) {
-            onResult(resultCode == Activity.RESULT_OK)
-          }
-        },
-        handler,
-        Activity.RESULT_CANCELED,
-        null,
-        null
-      )
-    } catch (_: Exception) {
-      onResult(false)
-    }
-  }
 }

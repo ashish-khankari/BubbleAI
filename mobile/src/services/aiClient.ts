@@ -2,7 +2,6 @@ import Constants from "expo-constants";
 import type { LanguageMode, OpenTaskRef, ParseResponse } from "../types";
 import { formatIsoWithOffset } from "../domain/dateParser";
 import { runLocalPreCheck } from "../domain/guardrails";
-import { parseTranscriptMock } from "../domain/mockParser";
 import { validateClientParseResponse } from "../domain/voiceSchema";
 import { getOrCreateInstallId } from "./installId";
 import { getAppIntegrityHeaders } from "./appIntegrity";
@@ -18,7 +17,7 @@ export function getConfiguredBackendUrl(): string {
   return fromExtra ?? "";
 }
 
-export function isMockModeEnabled(): boolean {
+export function isAiUnconfigured(): boolean {
   return getConfiguredBackendUrl().length === 0;
 }
 
@@ -26,11 +25,10 @@ export type AiParseOutcome =
   | {
       kind: "parsed";
       response: ParseResponse;
-      mode: "backend" | "mock";
+      mode: "backend";
     }
   | {
-      kind: "offline_needs_review";
-      fallbackTitle: string;
+      kind: "unavailable";
       reason: "offline" | "timeout" | "server_error" | "rate_limited";
     }
   | {
@@ -38,24 +36,16 @@ export type AiParseOutcome =
       response: ParseResponse;
     };
 
-/**
- * Parses a spoken transcript into a strict task action.
- *
- * Production Flow (zero API keys in mobile app — works for every user):
- * 1. Local pre-check (empty or >300 chars rejected immediately before any network call).
- * 2. When EXPO_PUBLIC_BACKEND_URL is configured -> POSTs transcript + current time/timezone +
- *    max 50 open tasks (id & title only) to Bubble AI's backend proxy (which holds GEMINI_API_KEY
- *    securely on the server and calls Gemini with `systemInstruction` + `responseSchema`).
- * 3. If offline, timed out, rate-limited, or server unreachable -> seamlessly falls back to the
- *    on-device rule parser (`parseTranscriptMock`) with guardrails enforced so users STILL get
- *    clean task titles, parsed dates/times, and exact reminders without internet.
- */
+// Language interpretation happens exclusively on the server. An unavailable
+// model produces a reviewable transcript, never a guessed time or action.
 export async function parseVoiceTranscript(input: {
   transcript: string;
   language: LanguageMode;
   timezone: string;
   openTasks: OpenTaskRef[];
   now?: Date;
+  recentTaskId?: string;
+  purpose?: "command" | "due_only";
 }): Promise<AiParseOutcome> {
   const now = input.now ?? new Date();
   const trimmed = input.transcript.trim();
@@ -78,18 +68,20 @@ export async function parseVoiceTranscript(input: {
 
   // Layer 2: Backend Gemini Proxy (API key lives strictly on the backend server)
   const backendUrl = getConfiguredBackendUrl();
-  if (!backendUrl) {
-    return runLocalRuleParser(trimmed, now, input);
-  }
+  const unavailable = (reason: "server_error"|"rate_limited"|"timeout"|"offline"): AiParseOutcome => ({
+    kind:"unavailable",reason,
+  });
+  if (!backendUrl) return unavailable("server_error");
 
-  const installId = await getOrCreateInstallId();
-  const integrityHeaders = await getAppIntegrityHeaders();
+  const refs = input.purpose === "due_only" ? [] : input.openTasks.slice(0,50);
   const payload = {
     transcript: trimmed,
     now_iso: formatIsoWithOffset(now, input.timezone),
     timezone: input.timezone || "Asia/Kolkata",
     language: input.language,
-    open_tasks: input.openTasks.slice(0, 50).map((t) => ({
+    purpose: input.purpose ?? "command",
+    recent_task_id: refs.some(ref=>ref.id===input.recentTaskId) ? input.recentTaskId : undefined,
+    open_tasks: refs.map((t) => ({
       id: t.id,
       title: t.title,
       ...(t.due !== undefined ? { due: t.due } : {}),
@@ -101,6 +93,8 @@ export async function parseVoiceTranscript(input: {
   const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
 
   try {
+    const installId = await getOrCreateInstallId();
+    const integrityHeaders = await getAppIntegrityHeaders();
     const res = await fetch(backendUrl, {
       method: "POST",
       headers: {
@@ -112,15 +106,9 @@ export async function parseVoiceTranscript(input: {
       signal: controller.signal,
     });
 
-    if (!res.ok) {
-      return runLocalRuleParser(trimmed, now, input);
-    }
-
-    const json = (await res.json()) as unknown;
-    const validated = validateClientParseResponse(json);
-    if (!validated.ok) {
-      return runLocalRuleParser(trimmed, now, input);
-    }
+    if (!res.ok) return unavailable(res.status === 429 ? "rate_limited" : "server_error");
+    const validated = validateClientParseResponse(await res.json(), refs);
+    if (!validated.ok) return unavailable("server_error");
 
     if (validated.data.intent === "reject") {
       return { kind: "rejected", response: validated.data };
@@ -128,32 +116,8 @@ export async function parseVoiceTranscript(input: {
 
     return { kind: "parsed", response: validated.data, mode: "backend" };
   } catch {
-    // Offline or timeout -> seamless local rule fallback with dates, clean titles & guardrails
-    return runLocalRuleParser(trimmed, now, input);
+    return unavailable(controller.signal.aborted ? "timeout" : "offline");
   } finally {
     clearTimeout(timer);
   }
-}
-
-function runLocalRuleParser(
-  trimmed: string,
-  now: Date,
-  input: {
-    language: LanguageMode;
-    timezone: string;
-    openTasks: OpenTaskRef[];
-  }
-): AiParseOutcome {
-  const mockRes = parseTranscriptMock({
-    transcript: trimmed,
-    now,
-    timezone: input.timezone,
-    language: input.language,
-    openTasks: input.openTasks.slice(0, 50),
-  });
-
-  if (mockRes.intent === "reject") {
-    return { kind: "rejected", response: mockRes };
-  }
-  return { kind: "parsed", response: mockRes, mode: "mock" };
 }

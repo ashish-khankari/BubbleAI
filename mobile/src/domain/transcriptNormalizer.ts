@@ -247,6 +247,7 @@ function convertEnglishNumberWords(text: string): string {
       PREV_CONTEXT.has(prev) ||
       MONTH_WORDS.has(prev) ||
       NEXT_CONTEXT.has(after) ||
+      /^(?:vajta|baje|बजे|वाजता)$/.test(after) ||
       MONTH_WORDS.has(after) ||
       (after === "of" && MONTH_WORDS.has(afterNext));
     if (inContext && num.value !== 0) {
@@ -281,7 +282,7 @@ function convertClockPhrases(text: string): string {
 const INDIC_NUMBERS: Record<string, number> = {
   ek: 1, do: 2, don: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5,
   panch: 5, pach: 5, chhe: 6, chah: 6, cheh: 6, saha: 6, saat: 7, sat: 7,
-  aath: 8, ath: 8, nau: 9, das: 10, daha: 10, gyarah: 11, gyara: 11,
+  aath: 8, ath: 8, nau: 9, nav: 9, nauu: 9, das: 10, daha: 10, gyarah: 11, gyara: 11,
   akra: 11, barah: 12, bara: 12, baara: 12, pandrah: 15, pandhra: 15,
   bees: 20, vees: 20, pacchees: 25, panchees: 25, panchvis: 25,
   sattais: 27, sattavis: 27, tees: 30, tis: 30,
@@ -350,9 +351,26 @@ function fixCommonSlips(text: string): string {
     .replace(/\b(\d{1,2})\s+(st|nd|rd|th)\b/gi, "$1$2");
 }
 
+// Canonicalize time expressions only. Keep the speaker's script for task titles.
+function normalizeIndicTime(input: string): string {
+  const text = input.normalize("NFC")
+    .replace(/[०-९]/g, d => String(d.charCodeAt(0) - 0x966))
+    .replace(/।/g, ".")
+    .replace(/\b(?:udya[ah]|udyaach)\b/gi, "udya")
+    .replace(/\b(?:sakaali|sakalli|sakalee)\b/gi, "sakali")
+    .replace(/\b(?:sandhyakaali|sandhyakalee|sandhyakalli)\b/gi, "sandhyakali")
+    .replace(/\b(?:vaajta|vazta|wajta|wazta|vajata|vaajata|vajtaach)\b|वाजतां|वाजता(?:च)?(?=\s|$|[.,!?])/gi, "vajta")
+    .replace(/\b(?:bajey|bje|bajein)\b/gi, "baje")
+    .replace(/(^|\s)(?:सवा|savvaa)(?=\s)/gi, "$1sava")
+    .replace(/(^|\s)(?:साडे|साढे|साढ़े|saadey)(?=\s)/gi, "$1sade")
+    .replace(/(^|\s)(?:पावणे|paavne|paavane)(?=\s)/gi, "$1pavne")
+    .replace(/(^|\s)(\d{1,2}(?::\d\d)?)ला(?=\s|$|[.,!?])/g, "$1$2 vajta");
+  return text;
+}
+
 export function normalizeTranscript(raw: string): string {
   if (!raw) return raw;
-  let text = raw.replace(/\s+/g, " ").trim();
+  let text = normalizeIndicTime(raw).replace(/\s+/g, " ").trim();
   text = fixCommonSlips(text);
   text = convertIndicNumberWords(text);
   text = convertEnglishNumberWords(text);
@@ -397,7 +415,7 @@ export function pickBestAlternative(alternatives: RecognitionAlternative[]): str
     let score = conf !== null ? conf : 0.5 - index * 0.1;
     score -= index * 0.04; // trust recognizer order
     if (DATE_CUE.test(normalized)) score += 0.08;
-    if (TASK_VERB.test(normalized)) score += 0.05;
+    if (TASK_VERB.test(normalized) || /करना|करायच|पाठव|भेज|आठवण|दिलाना|फोन|कॉल|घेऊन|जाना|जायच/.test(normalized)) score += 0.05;
     if (words < 2) score -= 0.15;
     if (words > 40) score -= 0.1;
     if (score > bestScore) {

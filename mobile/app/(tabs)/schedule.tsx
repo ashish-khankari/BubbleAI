@@ -6,7 +6,9 @@ import {
   Text,
   View,
 } from "react-native";
+import { SkyHeader } from "../../src/components/SkyHeader";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
 import { COLORS, RADII, SPACING } from "../../src/constants/theme";
@@ -64,7 +66,8 @@ export default function ScheduleScreen() {
   const [selectedDay, setSelectedDay] = useState(
     dayKey(nowParts.year, nowParts.month, nowParts.day)
   );
-  const [creatingForSelected, setCreatingForSelected] = useState(false);
+  const [createHour, setCreateHour] = useState<number | null>(null);
+  const [compact, setCompact] = useState(false);
 
   const todayStr = dayKey(nowParts.year, nowParts.month, nowParts.day);
 
@@ -85,11 +88,21 @@ export default function ScheduleScreen() {
 
   const selectedTasks = useMemo(
     () =>
-      (tasksByDay.get(selectedDay) ?? []).sort(
+      [...(tasksByDay.get(selectedDay) ?? [])].sort(
         (a, b) => Date.parse(a.due ?? "") - Date.parse(b.due ?? "")
       ),
     [tasksByDay, selectedDay]
   );
+
+  // Suggest three unoccupied hours, excluding times already past on the selected day.
+  const openHours = useMemo(() => {
+    if (selectedDay < todayStr) return [];
+    const taken = new Set(selectedTasks.filter(t => t.status !== "completed" && t.due)
+      .map(t => getWallClockParts(new Date(t.due!), settings.timezone).hour));
+    const slots = [9, 14, 18, 10, 15, 19, 11, 16, 20, 12, 17, 21, 13, 22];
+    return slots.filter(h => !taken.has(h) && (selectedDay !== todayStr || h > nowParts.hour))
+      .slice(0,3).sort((a,b) => a-b);
+  }, [selectedDay, selectedTasks, settings.timezone, nowParts.hour, todayStr]);
 
   const next24hTasks = useMemo(() => {
     const horizon = clockTick + 24 * 60 * 60 * 1000;
@@ -138,18 +151,22 @@ export default function ScheduleScreen() {
     return cells;
   }, [viewYear, viewMonth]);
 
+  const selectedWeek = Math.floor(calendarCells.findIndex(cell => cell.key === selectedDay) / 7);
+
   const shiftMonth = (delta: number) => {
     const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
     setViewYear(next.getUTCFullYear());
     setViewMonth(next.getUTCMonth());
+    const last = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth()+1, 0)).getUTCDate();
+    setSelectedDay(dayKey(next.getUTCFullYear(), next.getUTCMonth(), Math.min(last, Number(selectedDay.slice(-2)))));
   };
 
   const selectedDueDefaultIso = useMemo(() => {
     const [y, m, d] = selectedDay.split("-").map(Number);
     if (!y || !m || !d) return null;
-    const dt = makeWallClockDate(y, m - 1, d, 9, 0, settings.timezone);
+    const dt = makeWallClockDate(y, m - 1, d, createHour ?? 9, 0, settings.timezone);
     return formatIsoWithOffset(dt, settings.timezone);
-  }, [selectedDay, settings.timezone]);
+  }, [selectedDay, settings.timezone, createHour]);
 
   const selectedDateHeading = useMemo(() => {
     const [y, m, d] = selectedDay.split("-").map(Number);
@@ -168,32 +185,18 @@ export default function ScheduleScreen() {
   }, [selectedDay, uiLocale]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.kicker}>{monthHeading.toUpperCase()}</Text>
-          <Text style={styles.screenTitle}>{t.scheduleTitle}</Text>
-        </View>
-        <Pressable
-          onPress={() => {
-            setViewYear(nowParts.year);
-            setViewMonth(nowParts.month);
-            setSelectedDay(todayStr);
-          }}
-          style={({ pressed }) => [
-            styles.todayBtn,
-            pressed && { opacity: 0.72 },
-          ]}
-        >
-          <Text style={styles.todayBtnText}>{t.filterToday}</Text>
-        </Pressable>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={["left","right"]}>
+      <SkyHeader title={t.scheduleTitle} caption={monthHeading}
+        actions={<Pressable accessibilityRole="button" style={styles.todayBtn} onPress={() => {
+          setViewYear(nowParts.year);
+          setViewMonth(nowParts.month);
+          setSelectedDay(todayStr);
+        }}><Text style={styles.todayBtnText}>{t.filterToday}</Text></Pressable>}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Expressive Monthly Calendar Bento Card */}
+        {/* Tap the month to switch between a full grid and the selected week. */}
         <View style={styles.calendarCard}>
           <View style={styles.monthNav}>
             <Pressable
@@ -207,7 +210,15 @@ export default function ScheduleScreen() {
                 color={COLORS.textPrimary}
               />
             </Pressable>
-            <Text style={styles.monthLabel}>{monthHeading}</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{expanded:!compact}}
+              onPress={() => setCompact(!compact)} style={styles.monthSwitch}>
+              <Text style={styles.monthLabel}>
+                {compact ? {en:"Week",hi:"सप्ताह",mr:"आठवडा"}[uiLocale] : {en:"Month",hi:"महीना",mr:"महिना"}[uiLocale]}
+              </Text>
+              <View style={{transform:[{rotate:compact ? "90deg" : "-90deg"}]}}>
+                <AppIcon name="chevron-forward" size={15} color={COLORS.accent} />
+              </View>
+            </Pressable>
             <Pressable
               onPress={() => shiftMonth(1)}
               style={styles.navArrow}
@@ -229,8 +240,9 @@ export default function ScheduleScreen() {
             ))}
           </View>
 
-          <View style={styles.grid}>
-            {calendarCells.map((cell) => {
+          <Animated.View key={monthHeading + compact} entering={FadeIn.duration(200)} style={styles.grid}>
+            {calendarCells.map((cell,index) => {
+              if (compact && Math.floor(index/7) !== selectedWeek) return null;
               if (cell.day === null) {
                 return <View key={cell.key} style={styles.dayCell} />;
               }
@@ -245,7 +257,9 @@ export default function ScheduleScreen() {
                 <Pressable
                   key={cell.key}
                   onPress={() => setSelectedDay(cell.key)}
-                  style={styles.dayCell}
+                  accessibilityRole="button" accessibilityState={{selected:isSelected}}
+                  accessibilityLabel={cell.key + " · " + openCount}
+                  style={({pressed}) => [styles.dayCell,pressed && {transform:[{scale:0.88}]}]}
                 >
                   <View
                     style={[
@@ -286,14 +300,14 @@ export default function ScheduleScreen() {
                 </Pressable>
               );
             })}
-          </View>
+          </Animated.View>
         </View>
 
         {/* Visual Day Timeline for Selected Date */}
         <View style={styles.dayHeaderRow}>
           <Text style={styles.sectionHeading}>{selectedDateHeading}</Text>
           <Pressable
-            onPress={() => setCreatingForSelected(true)}
+            onPress={() => setCreateHour(openHours[0] ?? 9)}
             style={({ pressed }) => [
               styles.addForDayBtn,
               pressed && { opacity: 0.85 },
@@ -303,6 +317,23 @@ export default function ScheduleScreen() {
             <Text style={styles.addForDayText}>{t.addTask}</Text>
           </Pressable>
         </View>
+
+        {openHours.length > 0 && (
+          <Animated.View key={selectedDay} entering={FadeInDown.duration(190)} style={styles.slots}>
+            <Text style={styles.slotHeading}>
+              {{en:"Open hours",hi:"खाली समय",mr:"मोकळा वेळ"}[uiLocale]}
+            </Text>
+            <View style={styles.slotRow}>
+              {openHours.map(h => (
+                <Pressable key={h} accessibilityRole="button" onPress={() => setCreateHour(h)}
+                  style={({pressed}) => [styles.slot,pressed && {backgroundColor:COLORS.surfaceHigh}]}>
+                  <AppIcon name="add" size={14} color={COLORS.success} />
+                  <Text style={styles.slotText}>{String(h).padStart(2,"0")}:00</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Animated.View>
+        )}
 
         {selectedTasks.length === 0 ? (
           <View style={styles.emptyDayCard}>
@@ -331,7 +362,7 @@ export default function ScheduleScreen() {
                   </View>
 
                   <View style={styles.timelineCardSlot}>
-                    <TaskRow
+                    <TaskRow timeline
                       task={item}
                       timezone={settings.timezone}
                       onToggleComplete={(taskItem) => {
@@ -393,10 +424,10 @@ export default function ScheduleScreen() {
 
       <TaskEditorModal
         task={null}
-        creating={creatingForSelected}
+        creating={createHour !== null}
         initialDueIso={selectedDueDefaultIso}
         timezone={settings.timezone}
-        onClose={() => setCreatingForSelected(false)}
+        onClose={() => setCreateHour(null)}
         onCreate={async (input) => {
           await createManualTask(input);
         }}
@@ -412,27 +443,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.md,
-  },
-  kicker: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 2,
-  },
-  screenTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 34,
-    fontWeight: "700",
-    letterSpacing: -0.9,
-  },
   todayBtn: {
     paddingHorizontal: 16,
     height: 38,
@@ -447,9 +457,17 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: SPACING.xl,
-    paddingBottom: 132,
+    paddingBottom: 24,
   },
+  monthSwitch: {flexDirection:"row",gap:8,minHeight:48,alignItems:"center",justifyContent:"center",flex:1},
+  slots:{marginBottom:16,gap:9},
+  slotHeading:{fontSize:13,color:COLORS.textSecondary,fontWeight:"600"},
+  slotRow:{flexDirection:"row",gap:8},
+  slot:{flex:1,minHeight:46,flexDirection:"row",gap:4,justifyContent:"center",alignItems:"center",
+    backgroundColor:COLORS.successContainer,borderRadius:16},
+  slotText:{fontSize:14,fontWeight:"600",fontVariant:["tabular-nums"],color:COLORS.success},
   calendarCard: {
+    borderWidth:1,borderColor:COLORS.specular,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.xxl,
     padding: SPACING.lg,
@@ -462,9 +480,9 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   navArrow: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
@@ -491,6 +509,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   dayCell: {
+    minHeight:48,
     width: "14.2857%",
     alignItems: "center",
     paddingVertical: 4,
@@ -507,6 +526,7 @@ const styles = StyleSheet.create({
   },
   daySelected: {
     backgroundColor: COLORS.accent,
+    borderRadius:17,
   },
   dayText: {
     color: COLORS.textPrimary,

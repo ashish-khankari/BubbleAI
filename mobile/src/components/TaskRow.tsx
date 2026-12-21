@@ -11,12 +11,13 @@ import { AppIcon } from "./AppIcon";
 import type { TaskWithComputed } from "../types";
 import { COLORS, RADII, SPACING } from "../constants/theme";
 import { formatCountdownLabel, formatDueLabel } from "../domain/dateParser";
-import { CATEGORY_META, RECURRENCE_LABELS } from "../domain/recurrence";
+import { CATEGORY_META, categoryLabel, recurrenceLabel } from "../domain/recurrence";
 import { useApp } from "../context/AppContext";
 
 interface Props {
   task: TaskWithComputed;
   timezone: string;
+  timeline?: boolean;
   onToggleComplete: (task: TaskWithComputed) => void;
   onPressEdit: (task: TaskWithComputed) => void;
   onConfirmDelete: (task: TaskWithComputed) => void;
@@ -25,11 +26,12 @@ interface Props {
 export function TaskRow({
   task,
   timezone,
+  timeline = false,
   onToggleComplete,
   onPressEdit,
   onConfirmDelete,
 }: Props) {
-  const { uiLocale, t, clockTick } = useApp();
+  const { uiLocale, t, clockTick, snoozeTask } = useApp();
   const swipeRef = useRef<Swipeable>(null);
   const checkScale = useSharedValue(1);
   const isCompleted = task.status === "completed";
@@ -59,7 +61,7 @@ export function TaskRow({
     ? formatDueLabel(task.due, now, timezone, uiLocale)
     : null;
 
-  const badgeText = countdown ?? dueLabel;
+  const badgeText = timeline ? null : countdown ?? dueLabel?.replace(/^(Today|आज), /, "");
 
   const checkAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: checkScale.value }],
@@ -99,7 +101,7 @@ export function TaskRow({
         accessibilityLabel={`Delete task ${task.title}`}
         style={styles.swipeDeleteAction}
       >
-        <AppIcon name="trash-outline" size={20} color="#FFFFFF" />
+        <AppIcon name="trash-outline" size={20} color={COLORS.onAccent} />
       </Pressable>
     </View>
   );
@@ -111,7 +113,7 @@ export function TaskRow({
   if (task.needsReview && !isCompleted) {
     subTags.push(t.reviewTag);
   }
-  if (countdown && dueLabel) {
+  if (!timeline && countdown && dueLabel) {
     subTags.push(dueLabel);
   }
 
@@ -122,6 +124,16 @@ export function TaskRow({
   return (
     <Swipeable
       ref={swipeRef}
+      renderLeftActions={isCompleted ? undefined : () => (
+        <Pressable accessibilityRole="button" accessibilityLabel={t.snooze15m}
+          style={styles.snooze} onPress={() => {
+            swipeRef.current?.close();
+            snoozeTask(task.id,15).catch(() => {});
+          }}>
+          <Text style={{color:COLORS.onAccent,fontWeight:"700"}}>{t.snooze15m}</Text>
+        </Pressable>
+      )}
+      overshootLeft={false}
       renderRightActions={renderRightActions}
       overshootRight={false}
     >
@@ -197,14 +209,14 @@ export function TaskRow({
                       ]}
                       numberOfLines={1}
                     >
-                      {categoryMeta.label}
+                      {categoryLabel(task.category,uiLocale)}
                     </Text>
                   </View>
                 )}
                 {showRecurrencePill && (
                   <View style={styles.repeatPill}>
                     <Text style={styles.repeatPillText} numberOfLines={1}>
-                      ↻ {RECURRENCE_LABELS[task.recurrence]}
+                      ↻ {recurrenceLabel(task.recurrence,uiLocale)}
                     </Text>
                   </View>
                 )}
@@ -257,38 +269,30 @@ export function TaskRow({
 
 const styles = StyleSheet.create({
   card: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.borderStrong,
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 66,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    marginBottom: 10,
-    paddingRight: SPACING.md,
+    minHeight: 74,
+    backgroundColor: COLORS.bg,
   },
-  cardNear: {
-    backgroundColor: COLORS.surfaceTinted,
-    borderWidth: 1,
-    borderColor: COLORS.accentSoft,
-  },
-  cardStale: {
-    backgroundColor: COLORS.warningContainer,
-  },
-  cardCompleted: {
-    backgroundColor: COLORS.bgSubtle,
-    opacity: 0.72,
-  },
+  cardNear: {borderBottomColor: COLORS.accentSoft},
+  cardStale: {borderBottomColor: COLORS.warningSoft},
+  cardCompleted: {opacity: 0.8},
   checkboxHit: {
-    width: 52,
+    width: 46,
+    paddingRight: 10,
     minHeight: 62,
     alignItems: "center",
     justifyContent: "center",
   },
   checkbox: {
-    width: 24,
-    height: 24,
+    width: 23,
+    height: 23,
     borderRadius: 12,
     borderWidth: 2,
     borderColor: COLORS.textMuted,
+    backgroundColor: COLORS.bgSubtle,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -310,7 +314,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   contentPressed: {
-    opacity: 0.65,
+    opacity: 0.8,
+    transform: [{translateX: 2}],
   },
   mainCol: {
     flex: 1,
@@ -330,13 +335,13 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: "500",
-    lineHeight: 21,
+    fontSize: 17,
+    fontWeight: "600",
+    lineHeight: 23,
     letterSpacing: -0.15,
   },
   titleCompleted: {
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     textDecorationLine: "line-through",
     fontWeight: "400",
   },
@@ -377,11 +382,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   timeBadge: {
-    backgroundColor: COLORS.surfaceElevated,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     borderRadius: RADII.pill,
-    maxWidth: 128,
+    maxWidth: "42%",
   },
   timeBadgeNear: {
     backgroundColor: COLORS.accentContainer,
@@ -390,10 +394,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warningSoft,
   },
   timeBadgeUpcoming: {
-    backgroundColor: COLORS.infoContainer,
+    backgroundColor: COLORS.bg,
   },
   timeBadgeText: {
-    color: COLORS.textSecondary,
+    fontVariant: ["tabular-nums"],
+    color: COLORS.accent,
     fontSize: 12,
     fontWeight: "600",
   },
@@ -406,10 +411,14 @@ const styles = StyleSheet.create({
   timeBadgeTextUpcoming: {
     color: COLORS.info,
   },
+  snooze: {
+    backgroundColor:COLORS.accent, borderRadius:18, justifyContent:"center",
+    marginVertical:7, marginRight:10, paddingHorizontal:16,
+  },
   swipeWrap: {
     justifyContent: "center",
     paddingLeft: 8,
-    marginBottom: 10,
+    marginVertical: 7,
   },
   swipeDeleteAction: {
     width: 64,

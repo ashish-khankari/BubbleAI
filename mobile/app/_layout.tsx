@@ -5,6 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { AppProvider, useApp } from "../src/context/AppContext";
+import { AuthProvider } from "../src/context/AuthContext";
 import { AnimatedSplash } from "../src/components/AnimatedSplash";
 import { COLORS } from "../src/constants/theme";
 
@@ -24,6 +25,7 @@ function AppShell() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="account" />
         <Stack.Screen name="battery-guide" />
       </Stack>
       <AnimatedSplash appReady={ready} />
@@ -36,7 +38,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <SafeAreaProvider>
         <AppProvider>
-          <AppShell />
+          <AuthProvider>
+            <AppShell />
+          </AuthProvider>
         </AppProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

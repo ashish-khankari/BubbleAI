@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, Vibration, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
-  Easing,
+  Easing, FadeInDown,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -12,20 +12,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { COLORS, RADII, SPACING } from "../constants/theme";
 import { useApp } from "../context/AppContext";
-import { pickBestAlternative } from "../domain/transcriptNormalizer";
-import {
-  abortInAppSpeechRecognition,
-  requestMicrophonePermission,
-  startInAppSpeechRecognition,
-  stopInAppSpeechRecognition,
-  useSpeechRecognitionEvent,
-} from "../services/speechRecognition";
+import { useVoiceCapture } from "./VoiceMicBar";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import { ConfirmationCard } from "./ConfirmationCard";
+import { VoiceSky } from "./VoiceSky";
+import { VoiceStudio } from "./VoiceStudio";
 import { UndoToast } from "./UndoToast";
-
-const SILENCE_AUTO_STOP_MS = 2600;
-const INITIAL_NO_SPEECH_MS = 7000;
 
 const TAB_META: Record<string, { icon: AppIconName }> = {
   index: { icon: "checkmark-circle-outline" },
@@ -40,42 +32,32 @@ export function FloatingDock({
 }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const {
-    tasks,
     settings,
     t,
+    uiLocale,
     pendingConfirmation,
     undoEntry,
-    handleSpokenTranscript,
     commitPendingConfirmation,
     cancelPendingConfirmation,
     selectClarificationCandidate,
     triggerUndo,
-    openTaskEditor,
   } = useApp();
 
-  const [listening, setListening] = useState(false);
-  const [micReady, setMicReady] = useState(false);
-  const [partial, setPartial] = useState("");
-  const [volumeLevel, setVolumeLevel] = useState(0);
-  const [errorText, setErrorText] = useState<string | null>(null);
-
-  const tapMsRef = useRef<number>(0);
-  const latestTextRef = useRef<string>("");
-  const deliveredRef = useRef<boolean>(false);
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [correction, setCorrection] = useState<string | null>(null);
+  const { listening, micReady, interpreting, errorText, setErrorText, tapMsRef,
+    volumeLevel, start, finish, cancel } = useVoiceCapture();
 
   const fabScale = useSharedValue(1);
   const pulseScale = useSharedValue(1);
-  const pulseOpacity = useSharedValue(0);
-
-  const openTaskTitles = useMemo(
-    () =>
-      tasks
-        .filter((item) => item.status !== "completed")
-        .slice(0, 25)
-        .map((item) => item.title),
-    [tasks]
-  );
+  const [navWidth, setNavWidth] = useState(0);
+  const position = useSharedValue(state.index);
+  const tabWidth = Math.max(0,navWidth - 12) / state.routes.length;
+  useEffect(() => {
+    position.value = withSpring(state.index, {damping:22, stiffness:255, overshootClamping:true});
+  }, [state.index, position]);
+  const glider = useAnimatedStyle(() => ({
+    transform:[{translateX:position.value * tabWidth}],
+  }));
 
   useEffect(() => {
     if (listening) {
@@ -84,16 +66,10 @@ export function FloatingDock({
         -1,
         false
       );
-      pulseOpacity.value = withRepeat(
-        withTiming(0, { duration: 1100, easing: Easing.out(Easing.cubic) }),
-        -1,
-        false
-      );
     } else {
       pulseScale.value = 1;
-      pulseOpacity.value = 0;
     }
-  }, [listening, pulseOpacity, pulseScale]);
+  }, [listening, pulseScale]);
 
   const fabAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: fabScale.value }],
@@ -104,174 +80,11 @@ export function FloatingDock({
     opacity: listening ? Math.max(0.05, 0.45 - (pulseScale.value - 1) * 1.2) : 0,
   }));
 
-  const clearTimer = () => {
-    if (silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-  };
-
-  const resetSilenceWatchdog = (delayMs = SILENCE_AUTO_STOP_MS) => {
-    clearTimer();
-    silenceTimerRef.current = setTimeout(() => {
-      if (latestTextRef.current.trim()) {
-        stopInAppSpeechRecognition();
-      } else {
-        abortInAppSpeechRecognition();
-        setListening(false);
-        setMicReady(false);
-        setVolumeLevel(0);
-        setErrorText(t.noSpeechDetected);
-      }
-    }, delayMs);
-  };
-
-  useSpeechRecognitionEvent("audiostart", () => {
-    setMicReady(true);
-    try {
-      Vibration.vibrate(15);
-    } catch {
-      // ignore
-    }
-    resetSilenceWatchdog(INITIAL_NO_SPEECH_MS);
-  });
-
-  useSpeechRecognitionEvent("speechstart", () => {
-    setMicReady(true);
-    resetSilenceWatchdog(SILENCE_AUTO_STOP_MS + 1000);
-  });
-
-  useSpeechRecognitionEvent("volumechange", (event) => {
-    const raw = typeof event.value === "number" ? event.value : -2;
-    const normalized = Math.max(0, Math.min(1, (raw + 2) / 12));
-    setVolumeLevel(normalized);
-    if (raw > 3.5 && latestTextRef.current.trim()) {
-      resetSilenceWatchdog(SILENCE_AUTO_STOP_MS);
-    }
-  });
-
-  useSpeechRecognitionEvent("result", (event) => {
-    const alts = (event.results ?? []).map((r) => ({
-      transcript: r.transcript ?? "",
-      confidence: r.confidence,
-    }));
-    const text = event.isFinal
-      ? pickBestAlternative(alts)
-      : (alts[0]?.transcript ?? "").trim();
-    if (!text) return;
-
-    latestTextRef.current = text;
-    setPartial(text);
-    setErrorText(null);
-    resetSilenceWatchdog(SILENCE_AUTO_STOP_MS);
-
-    if (event.isFinal && !deliveredRef.current) {
-      deliveredRef.current = true;
-      clearTimer();
-      setListening(false);
-      setMicReady(false);
-      setVolumeLevel(0);
-      setPartial("");
-      handleSpokenTranscript(text, "in_app", tapMsRef.current).catch(() => {});
-    }
-  });
-
-  useSpeechRecognitionEvent("end", () => {
-    clearTimer();
-    setListening(false);
-    setMicReady(false);
-    setVolumeLevel(0);
-    if (!deliveredRef.current && latestTextRef.current.trim()) {
-      deliveredRef.current = true;
-      const finalTxt = latestTextRef.current.trim();
-      setPartial("");
-      handleSpokenTranscript(finalTxt, "in_app", tapMsRef.current).catch(
-        () => {}
-      );
-    }
-  });
-
-  useSpeechRecognitionEvent("error", (event) => {
-    clearTimer();
-    setListening(false);
-    setMicReady(false);
-    setVolumeLevel(0);
-    if (!deliveredRef.current && latestTextRef.current.trim()) {
-      deliveredRef.current = true;
-      const rescued = latestTextRef.current.trim();
-      setPartial("");
-      handleSpokenTranscript(rescued, "in_app", tapMsRef.current).catch(
-        () => {}
-      );
-      return;
-    }
-    setErrorText(
-      event.error === "not-allowed" ? t.micPermissionNeeded : t.retryMic
-    );
-  });
-
-  useEffect(() => () => clearTimer(), []);
-
-  useEffect(() => {
-    if (!errorText) return;
-    const hide = setTimeout(() => setErrorText(null), 4000);
-    return () => clearTimeout(hide);
-  }, [errorText]);
-
   const handleMicPress = async () => {
-    if (listening) {
-      stopInAppSpeechRecognition();
-      return;
-    }
-
-    setErrorText(null);
-    const granted = await requestMicrophonePermission();
-    if (!granted) {
-      setErrorText(t.micPermissionNeeded);
-      return;
-    }
-
-    tapMsRef.current = Date.now();
-    latestTextRef.current = "";
-    deliveredRef.current = false;
-    setPartial("");
-    setMicReady(false);
-    setVolumeLevel(0);
-    setListening(true);
-
-    try {
-      startInAppSpeechRecognition(settings.language, openTaskTitles);
-      resetSilenceWatchdog(INITIAL_NO_SPEECH_MS);
-    } catch {
-      setListening(false);
-      setMicReady(false);
-      setErrorText("Speech service unavailable on this device.");
-    }
+    if (listening) return finish();
+    if (!pendingConfirmation && correction === null) await start();
   };
 
-  const handleCancelListening = () => {
-    clearTimer();
-    deliveredRef.current = true;
-    latestTextRef.current = "";
-    abortInAppSpeechRecognition();
-    setListening(false);
-    setMicReady(false);
-    setVolumeLevel(0);
-    setPartial("");
-  };
-
-  const handleEditPending = async (confirmationId: string) => {
-    const saved = await commitPendingConfirmation(confirmationId);
-    if (saved) {
-      const found = tasks.find((item) => item.id === saved.id) ?? {
-        ...saved,
-        isStale: false,
-      };
-      openTaskEditor(found);
-    }
-  };
-
-  const eqMultipliers = [0.42, 0.78, 1.0, 0.88, 0.96, 0.68, 0.4];
   const bottomOffset = Math.max(insets.bottom, 10) + 6;
 
   return (
@@ -279,17 +92,29 @@ export function FloatingDock({
       pointerEvents="box-none"
       style={[styles.dockOverlay, { paddingBottom: bottomOffset }]}
     >
+      {correction !== null && (
+        <VoiceStudio initial={correction} close={() => setCorrection(null)} />
+      )}
+      {interpreting && !pendingConfirmation && (
+        <View accessibilityLiveRegion="polite" style={[styles.listenSheet,styles.errorRow]}>
+          <ActivityIndicator size="small" color={COLORS.accent}/>
+          <Text style={{color:COLORS.textPrimary}}>
+            {{en:"Gemini is checking your request…",hi:"Gemini आपकी बात समझ रहा है…",mr:"Gemini तुमचं म्हणणं समजून घेत आहे…"}[uiLocale]}
+          </Text>
+        </View>
+      )}
       {/* Floating Confirmation Card above dock when speaking in-app */}
       {pendingConfirmation && pendingConfirmation.source === "in_app" && (
         <View style={styles.sheetSlot}>
-          <ConfirmationCard
+          <ConfirmationCard key={pendingConfirmation.id}
             pending={pendingConfirmation}
-            timezone={settings.timezone}
-            onSaveNow={(id) => {
-              commitPendingConfirmation(id).catch(() => {});
+            onCorrect={() => {
+              setCorrection(pendingConfirmation.transcript);
+              cancelPendingConfirmation();
             }}
-            onEdit={(id) => {
-              handleEditPending(id).catch(() => {});
+            timezone={settings.timezone}
+            onSaveNow={(id,modes) => {
+              commitPendingConfirmation(id,modes).catch(() => {});
             }}
             onCancel={cancelPendingConfirmation}
             onSelectCandidate={(cid, tid) => {
@@ -300,66 +125,23 @@ export function FloatingDock({
       )}
 
       {/* Live Voice Listening Sheet */}
-      {(listening || errorText) && (
-        <View style={styles.listenSheet}>
-          {listening ? (
-            <>
-              <View style={styles.listenTop}>
-                <View style={styles.eqRow}>
-                  {eqMultipliers.map((mult, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.eqBar,
-                        {
-                          height: Math.round(
-                            5 + Math.max(0.18, volumeLevel) * 18 * mult
-                          ),
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-                <Text style={styles.listenLabel}>
-                  {micReady
-                    ? `${t.listeningLabel} · ${settings.language}`
-                    : t.startingMic}
-                </Text>
-                <Pressable
-                  onPress={handleCancelListening}
-                  accessibilityRole="button"
-                  accessibilityLabel={t.cancel}
-                  style={styles.cancelListenBtn}
-                >
-                  <AppIcon name="close" size={16} color={COLORS.textSecondary} />
-                </Pressable>
-              </View>
-              <Text
-                style={[
-                  styles.listenTranscript,
-                  !partial && styles.listenTranscriptMuted,
-                ]}
-                numberOfLines={3}
-              >
-                {partial || (micReady ? t.speakNow : t.holdOn)}
-              </Text>
-            </>
-          ) : (
-            <View style={styles.errorRow}>
-              <Text style={styles.errorText}>{errorText}</Text>
-              <Pressable
-                onPress={() => setErrorText(null)}
-                style={styles.cancelListenBtn}
-              >
-                <AppIcon name="close" size={16} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-          )}
-        </View>
+      {listening && (
+        <VoiceSky cancel={cancel} finish={finish}
+          ready={micReady} text="" level={volumeLevel} start={tapMsRef.current}/>
+      )}
+      {errorText && !listening && (
+        <Animated.View entering={FadeInDown.duration(190)} style={styles.listenSheet}>
+          <View style={styles.errorRow}>
+            <Text style={styles.errorText}>{errorText}</Text>
+            <Pressable onPress={() => setErrorText(null)} style={styles.cancelListenBtn}>
+              <AppIcon name="close" size={16} color={COLORS.textSecondary} />
+            </Pressable>
+          </View>
+        </Animated.View>
       )}
 
       {/* Floating Undo Toast */}
-      {undoEntry && (
+      {undoEntry && !pendingConfirmation && !listening && (
         <View style={styles.sheetSlot}>
           <UndoToast
             entry={undoEntry}
@@ -370,9 +152,10 @@ export function FloatingDock({
         </View>
       )}
 
-      {/* Unified Floating Pill Nav + Expressive Squircle Voice Mic FAB */}
+      {/* Sliding navigation and voice capture */}
       <View style={styles.dockRow}>
-        <View style={styles.navPill}>
+        <View style={styles.navPill} onLayout={event => setNavWidth(event.nativeEvent.layout.width)}>
+          <Animated.View pointerEvents="none" style={[styles.indicator,{width:tabWidth},glider]} />
           {state.routes.map((route, idx) => {
             const { options } = descriptors[route.key];
             const isFocused = state.index === idx;
@@ -400,7 +183,6 @@ export function FloatingDock({
                 accessibilityLabel={label}
                 style={({ pressed }) => [
                   styles.tabItem,
-                  isFocused && styles.tabItemActive,
                   pressed && !isFocused && { opacity: 0.72 },
                 ]}
               >
@@ -414,7 +196,7 @@ export function FloatingDock({
                     styles.tabLabel,
                     isFocused && styles.tabLabelActive,
                   ]}
-                  numberOfLines={1}
+                  numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
                 >
                   {label}
                 </Text>
@@ -423,7 +205,7 @@ export function FloatingDock({
           })}
         </View>
 
-        {/* Expressive Squircle Voice Mic FAB */}
+        {/* Voice capture */}
         <View style={styles.fabWrap}>
           <Animated.View
             pointerEvents="none"
@@ -431,7 +213,11 @@ export function FloatingDock({
           />
           <Animated.View style={fabAnimStyle}>
             <Pressable
-              onPress={handleMicPress}
+              disabled={interpreting || Boolean(pendingConfirmation)}
+              onPress={() => handleMicPress().catch(() => setErrorText(t.retryMic))}
+              onLongPress={() => {
+                if (!listening && !interpreting && !pendingConfirmation) setCorrection("");
+              }}
               onPressIn={() => {
                 fabScale.value = withSpring(0.92, { damping: 16, stiffness: 320 });
               }}
@@ -444,11 +230,7 @@ export function FloatingDock({
               }
               style={[styles.micFab, listening && styles.micFabActive]}
             >
-              <AppIcon
-                name={listening ? "stop" : "mic"}
-                size={listening ? 22 : 25}
-                color={COLORS.onAccent}
-              />
+              <AppIcon name={listening ? "stop" : "mic"} size={27} color={COLORS.onAccent} />
             </Pressable>
           </Animated.View>
         </View>
@@ -459,10 +241,8 @@ export function FloatingDock({
 
 const styles = StyleSheet.create({
   dockOverlay: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+    backgroundColor: COLORS.bg,
+    paddingTop: 10,
     paddingHorizontal: SPACING.lg,
   },
   sheetSlot: {
@@ -478,30 +258,6 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
     elevation: 14,
   },
-  listenTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 8,
-  },
-  eqRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    height: 24,
-  },
-  eqBar: {
-    width: 3,
-    borderRadius: 2,
-    backgroundColor: COLORS.accent,
-  },
-  listenLabel: {
-    flex: 1,
-    color: COLORS.accentText,
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.2,
-  },
   cancelListenBtn: {
     width: 32,
     height: 32,
@@ -509,16 +265,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceHigh,
     alignItems: "center",
     justifyContent: "center",
-  },
-  listenTranscript: {
-    color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: "500",
-    lineHeight: 23,
-  },
-  listenTranscriptMuted: {
-    color: COLORS.textSecondary,
-    fontWeight: "400",
   },
   errorRow: {
     flexDirection: "row",
@@ -555,10 +301,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
-    paddingHorizontal: 6,
+    paddingHorizontal: 1,
   },
-  tabItemActive: {
-    backgroundColor: COLORS.surfaceElevated,
+  indicator: {
+    position:"absolute", left:5, top:5, bottom:5, borderRadius:27,
+    backgroundColor:COLORS.accentSoft, borderWidth:1, borderColor:COLORS.border,
   },
   tabLabel: {
     color: COLORS.textMuted,
@@ -579,20 +326,19 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: 64,
     height: 64,
-    borderRadius: 24,
+    borderRadius: 32,
     backgroundColor: COLORS.accent,
   },
   micFab: {
     width: 64,
     height: 64,
-    borderRadius: 24,
+    borderRadius: 32,
     backgroundColor: COLORS.accent,
     alignItems: "center",
     justifyContent: "center",
     elevation: 14,
   },
   micFabActive: {
-    backgroundColor: COLORS.accentPressed,
-    borderRadius: 20,
+    backgroundColor: COLORS.danger,
   },
 });

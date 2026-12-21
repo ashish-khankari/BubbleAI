@@ -169,7 +169,7 @@ export async function syncTaskReminder(
   if (!granted) return null;
 
   const locale = options.locale ?? "en";
-  const leadMinutes = options.leadMinutes ?? 15;
+  const leadMinutes = task.reminderMinutesBefore ?? options.leadMinutes ?? 15;
   const t = getTranslations(locale);
 
   // Build both advance heads-up + exact due-time payloads
@@ -180,7 +180,7 @@ export async function syncTaskReminder(
     const leadLabel =
       leadMinutes === 60 ? t.leadHour : t.leadMin(leadMinutes);
     nativeReminders.push({
-      reminderId: `${task.id}::upcoming`,
+      reminderId: `${task.id}::upcoming::${preMs}`,
       taskId: task.id,
       kind: "upcoming",
       title: t.notifUpcomingTitle(leadLabel),
@@ -195,7 +195,7 @@ export async function syncTaskReminder(
   }
 
   nativeReminders.push({
-    reminderId: `${task.id}::due`,
+    reminderId: `${task.id}::due::${dueDate.getTime()}`,
     taskId: task.id,
     kind: "due",
     title: t.notifDueTitle,

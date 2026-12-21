@@ -18,6 +18,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync(DB_NAME);
   await db.execAsync(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -39,7 +40,8 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
 
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
     CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due);
-    CREATE INDEX IF NOT EXISTS idx_tasks_needs_review ON tasks(needs_review);
+    -- Keep legacy text on the device as ordinary tasks. Never resubmit on reconnect.
+    UPDATE tasks SET needs_review = 0 WHERE needs_review = 1;
 
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY NOT NULL,
@@ -60,6 +62,12 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   // Safe, idempotent migration for existing installs upgrading to category + recurrence
   const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(tasks)");
   const colNames = new Set(columns.map((c) => c.name));
+  if (!colNames.has("alert_mode")) {
+    await db.execAsync("ALTER TABLE tasks ADD COLUMN alert_mode TEXT;");
+  }
+  if (!colNames.has("reminder_minutes_before")) {
+    await db.execAsync("ALTER TABLE tasks ADD COLUMN reminder_minutes_before INTEGER;");
+  }
   if (!colNames.has("category")) {
     await db.execAsync(
       "ALTER TABLE tasks ADD COLUMN category TEXT NOT NULL DEFAULT 'personal';"

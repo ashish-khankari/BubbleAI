@@ -1,4 +1,5 @@
 import { GEMINI_RESPONSE_JSON_SCHEMA, type ParseRequest } from "./schema.js";
+import { audioInstructions, audioResponseSchema } from "./audio.js";
 import { BUBBLE_AI_SYSTEM_PROMPT, buildUserPrompt } from "./prompt.js";
 
 export interface GeminiClientConfig {
@@ -16,7 +17,7 @@ export type GeminiCallResult =
 
 export interface LlmClient {
   parseVoiceTranscript(
-    req: ParseRequest,
+    req: ParseRequest & { audio?: string },
     options: { timeoutMs: number; isRetry: boolean }
   ): Promise<GeminiCallResult>;
 }
@@ -58,7 +59,7 @@ export function createGeminiClient(config: GeminiClientConfig): LlmClient {
 
   return {
     async parseVoiceTranscript(
-      req: ParseRequest,
+      req: ParseRequest & { audio?: string },
       { timeoutMs, isRetry }
     ): Promise<GeminiCallResult> {
       if (timeoutMs <= 50) {
@@ -73,24 +74,27 @@ export function createGeminiClient(config: GeminiClientConfig): LlmClient {
 
         const body = {
           systemInstruction: {
-            parts: [{ text: BUBBLE_AI_SYSTEM_PROMPT }],
+            parts: [{ text: req.audio ? audioInstructions : BUBBLE_AI_SYSTEM_PROMPT }],
           },
           contents: [
             {
               role: "user",
-              parts: [{ text: buildUserPrompt(req, isRetry) }],
+              parts: [
+                ...(req.audio ? [{ inlineData: { mimeType: "audio/wav", data: req.audio } }] : []),
+                { text: buildUserPrompt(req, isRetry) },
+              ],
             },
           ],
           generationConfig: {
             temperature: 0.1,
             topP: 0.9,
-            maxOutputTokens: 512,
+            maxOutputTokens: 2048,
             responseMimeType: "application/json",
-            responseSchema: GEMINI_RESPONSE_JSON_SCHEMA,
+            responseSchema: req.audio ? audioResponseSchema : GEMINI_RESPONSE_JSON_SCHEMA,
             ...(model.startsWith("gemini-2.5")
               ? { thinkingConfig: { thinkingBudget: 0 } }
               : model.startsWith("gemini-3")
-              ? { thinkingConfig: { thinkingLevel: "MINIMAL" } }
+              ? { thinkingConfig: { thinkingLevel: req.audio ? "LOW" : "MINIMAL" } }
               : {}),
           },
         };
@@ -129,7 +133,7 @@ export function createGeminiClient(config: GeminiClientConfig): LlmClient {
           return { kind: "safety_blocked" };
         }
 
-        const rawText = candidate.content?.parts?.[0]?.text;
+        const rawText = candidate.content?.parts?.map(part => part.text ?? "").join("");
         if (typeof rawText !== "string" || rawText.trim().length === 0) {
           return { kind: "invalid_json" };
         }

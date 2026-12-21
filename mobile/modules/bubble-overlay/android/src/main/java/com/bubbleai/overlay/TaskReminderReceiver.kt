@@ -7,11 +7,14 @@ import android.os.PowerManager
 
 /**
  * Runs in `:overlay` to deliver exact-alarm task reminders and process interactive
- * notification buttons (`Mark done`, `Snooze 15m`, `Snooze 1h`) synchronously —
- * guaranteed to notify even when the main React Native app is completely swiped closed.
+ * notification buttons (`Mark done`, `Snooze 15m`, `Snooze 1h`) on a worker thread
+ * even after the app is swiped away.
  */
 class TaskReminderReceiver : BroadcastReceiver() {
   companion object {
+    private val actions = java.util.concurrent.Executors.newSingleThreadExecutor()
+    const val ACTION_DISMISS = "com.bubbleai.overlay.ACTION_DISMISS_REMINDER"
+    const val EXTRA_DUE_AT = "dueAtMs"
     const val ACTION_FIRE_REMINDER = "com.bubbleai.overlay.ACTION_FIRE_REMINDER"
     const val ACTION_NOTIF_MARK_DONE = "com.bubbleai.overlay.ACTION_NOTIF_MARK_DONE"
     const val ACTION_NOTIF_SNOOZE_15M = "com.bubbleai.overlay.ACTION_NOTIF_SNOOZE_15M"
@@ -43,28 +46,35 @@ class TaskReminderReceiver : BroadcastReceiver() {
       null
     }
 
-    try {
+    val pending = goAsync()
+    val start = android.os.SystemClock.elapsedRealtime()
+    actions.execute {
+      try {
+        handle(context, intent, action)
+        // Keep a cold receiver alive briefly for the card and local speech. Audio belongs to Android.
+      } finally {
+        try {
+          if (wakeLock?.isHeld == true) wakeLock.release()
+        } finally {
+          val remaining = 8000L - (android.os.SystemClock.elapsedRealtime() - start)
+          if (action == ACTION_FIRE_REMINDER && remaining > 0 && BubbleOverlayState.activeService == null) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ pending.finish() }, remaining)
+          } else pending.finish()
+        }
+      }
+    }
+  }
+
+  private fun handle(context: Context, intent: Intent, action: String) {
       when (action) {
+        ACTION_DISMISS -> {
+          val id = intent.getStringExtra(EXTRA_TASK_ID) ?: return
+          TaskReminderScheduler.acknowledge(context, id, intent.getLongExtra(EXTRA_DUE_AT, 0L))
+        }
+
         ACTION_FIRE_REMINDER -> {
           val reminderId = intent.getStringExtra(EXTRA_REMINDER_ID).orEmpty()
-          val fallback = TaskReminderScheduler.ScheduledReminder(
-            reminderId = reminderId.ifBlank { "fallback" },
-            taskId = intent.getStringExtra(EXTRA_TASK_ID).orEmpty(),
-            kind = intent.getStringExtra(EXTRA_KIND) ?: "due",
-            title = intent.getStringExtra(EXTRA_TITLE) ?: "Task due now",
-            body = intent.getStringExtra(EXTRA_BODY).orEmpty(),
-            triggerAtMs = System.currentTimeMillis(),
-            channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: TaskReminderScheduler.CHANNEL_DUE,
-            actionDoneLabel = intent.getStringExtra(EXTRA_DONE_LABEL) ?: "Mark done",
-            actionSnooze15Label = intent.getStringExtra(EXTRA_SNOOZE_15_LABEL) ?: "Snooze 15m",
-            actionSnooze1hLabel = intent.getStringExtra(EXTRA_SNOOZE_1H_LABEL) ?: "Snooze 1h",
-            dueTitle = intent.getStringExtra(EXTRA_DUE_TITLE) ?: "Task due now"
-          )
-          val claimed = TaskReminderScheduler.claimReminderForBroadcast(
-            context = context,
-            reminderId = reminderId,
-            fallback = fallback
-          )
+          val claimed = TaskReminderScheduler.claimReminderForBroadcast(context, reminderId)
           if (claimed != null && (claimed.body.isNotBlank() || claimed.title.isNotBlank())) {
             TaskReminderScheduler.postReminderNotification(context, claimed)
           }
@@ -111,11 +121,5 @@ class TaskReminderReceiver : BroadcastReceiver() {
           }
         }
       }
-    } finally {
-      try {
-        if (wakeLock?.isHeld == true) wakeLock.release()
-      } catch (_: Exception) {
-      }
-    }
   }
 }

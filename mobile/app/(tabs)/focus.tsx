@@ -7,16 +7,19 @@ import {
   Text,
   View,
 } from "react-native";
+import { SkyHeader, SkyAction } from "../../src/components/SkyHeader";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { FocusClock } from "../../src/components/FocusClock";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
 import { COLORS, RADII, SPACING } from "../../src/constants/theme";
 import {
   formatCountdownLabel,
   formatDueLabel,
-  getWallClockParts,
 } from "../../src/domain/dateParser";
+
+import { dailyDeck } from "../../src/domain/dailyDeck";
 
 export default function FocusScreen() {
   const router = useRouter();
@@ -36,54 +39,15 @@ export default function FocusScreen() {
   const now = useMemo(() => new Date(clockTick), [clockTick]);
 
   const metrics = useMemo(() => {
-    const todayP = getWallClockParts(now, settings.timezone);
-    let todayTotal = 0;
-    let todayDone = 0;
-    let overdue = 0;
-    let upcoming = 0;
-    let highPriority = 0;
-    let doneTotal = 0;
-
-    for (const item of tasks) {
-      if (item.status === "completed") {
-        doneTotal += 1;
-        if (item.completedAt) {
-          const cp = getWallClockParts(
-            new Date(item.completedAt),
-            settings.timezone
-          );
-          if (
-            cp.year === todayP.year &&
-            cp.month === todayP.month &&
-            cp.day === todayP.day
-          ) {
-            todayDone += 1;
-            todayTotal += 1;
-          }
-        }
-        continue;
-      }
-
-      if (item.priority === "high") highPriority += 1;
-      if (item.isStale) {
-        overdue += 1;
-      } else if (item.due) {
-        const dp = getWallClockParts(new Date(item.due), settings.timezone);
-        if (
-          dp.year === todayP.year &&
-          dp.month === todayP.month &&
-          dp.day === todayP.day
-        ) {
-          todayTotal += 1;
-        } else {
-          upcoming += 1;
-        }
-      } else {
-        todayTotal += 1;
-      }
-    }
-
-    return { todayTotal, todayDone, overdue, upcoming, highPriority, doneTotal };
+    const {open, done, future} = dailyDeck(tasks, now, settings.timezone);
+    return {
+      todayTotal: done + open.length,
+      todayDone: done,
+      overdue: open.filter(item => item.isStale).length,
+      upcoming: future,
+      highPriority: tasks.filter(item => item.status !== "completed" && item.priority === "high").length,
+      doneTotal: tasks.filter(item => item.status === "completed").length,
+    };
   }, [tasks, now, settings.timezone]);
 
   const upNextTask = useMemo(() => {
@@ -91,7 +55,7 @@ export default function FocusScreen() {
       .filter((item) => item.status !== "completed" && item.due)
       .sort((a, b) => Date.parse(a.due!) - Date.parse(b.due!));
     const activeInProgress = tasks.find((item) => item.status === "in_progress");
-    return activeInProgress ?? openWithDue[0] ?? null;
+    return activeInProgress ?? openWithDue[0] ?? tasks.find(item => item.status !== "completed") ?? null;
   }, [tasks]);
 
   const recentCompleted = useMemo(
@@ -113,7 +77,7 @@ export default function FocusScreen() {
       : 0;
 
   const confirmClearCompleted = () => {
-    Alert.alert(t.clearCompleted, `${recentCompleted.length} ${t.filterDone}`, [
+    Alert.alert(t.clearCompleted, `${metrics.doneTotal} ${t.filterDone}`, [
       { text: t.cancel, style: "cancel" },
       {
         text: t.delete,
@@ -126,111 +90,23 @@ export default function FocusScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.kicker}>{t.todayProgress.toUpperCase()}</Text>
-          <Text style={styles.screenTitle}>{t.focusTitle}</Text>
-        </View>
-        <Pressable
-          onPress={() => router.push("/settings")}
-          accessibilityRole="button"
-          accessibilityLabel={t.settingsTitle}
-          style={styles.circleBtn}
-        >
-          <AppIcon
-            name="options-outline"
-            size={18}
-            color={COLORS.textSecondary}
-          />
-        </Pressable>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={["left","right"]}>
+      <SkyHeader title={t.focusTitle} caption={t.todayProgress}
+        detail={<View style={{width:"85%",gap:7}}>
+          <Text style={{color:COLORS.textPrimary,fontWeight:"600"}} numberOfLines={1} adjustsFontSizeToFit>
+            {t.completedOf(metrics.todayDone,metrics.todayTotal)} · {progressPct}%
+          </Text>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill,{width:`${progressPct}%`},progressPct===100 && {backgroundColor:COLORS.success}]}/>
+          </View>
+        </View>}
+        actions={<SkyAction name="options-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Daily Momentum Hero Bento Card */}
-        <View style={styles.momentumCard}>
-          <View style={styles.momentumTop}>
-            <View>
-              <Text style={styles.momentumPct}>{progressPct}%</Text>
-              <Text style={styles.momentumSub}>
-                {t.completedOf(metrics.todayDone, metrics.todayTotal)}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.statusBadge,
-                progressPct === 100 &&
-                  metrics.todayTotal > 0 &&
-                  styles.statusBadgeDone,
-              ]}
-            >
-              <AppIcon
-                name="checkmark"
-                size={18}
-                color={
-                  progressPct === 100 && metrics.todayTotal > 0
-                    ? COLORS.onAccent
-                    : COLORS.accentText
-                }
-              />
-            </View>
-          </View>
+        <FocusClock />
 
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${progressPct}%` },
-                progressPct === 100 && { backgroundColor: COLORS.success },
-              ]}
-            />
-          </View>
-        </View>
-
-        {/* 2x2 Tactile Bento Stat Grid */}
-        <View style={styles.bentoGrid}>
-          <View style={styles.bentoRow}>
-            <BentoTile
-              label={t.statOverdue}
-              value={metrics.overdue}
-              bg={metrics.overdue > 0 ? COLORS.warningContainer : COLORS.surface}
-              accent={metrics.overdue > 0 ? COLORS.warning : COLORS.textPrimary}
-            />
-            <BentoTile
-              label={t.statUpcoming}
-              value={metrics.upcoming}
-              bg={COLORS.infoContainer}
-              accent={COLORS.info}
-            />
-          </View>
-          <View style={styles.bentoRow}>
-            <BentoTile
-              label={t.statHighPriority}
-              value={metrics.highPriority}
-              bg={
-                metrics.highPriority > 0
-                  ? COLORS.accentContainer
-                  : COLORS.surface
-              }
-              accent={
-                metrics.highPriority > 0
-                  ? COLORS.accentText
-                  : COLORS.textPrimary
-              }
-            />
-            <BentoTile
-              label={t.statDoneTotal}
-              value={metrics.doneTotal}
-              bg={COLORS.successContainer}
-              accent={COLORS.success}
-            />
-          </View>
-        </View>
-
-        {/* Up Next Focus Card */}
         <Text style={styles.sectionLabel}>{t.nextUp}</Text>
         {upNextTask ? (
           <View style={styles.upNextCard}>
@@ -305,9 +181,20 @@ export default function FocusScreen() {
         ) : (
           <View style={styles.clearCard}>
             <Text style={styles.upNextTitle}>{t.allClearTitle}</Text>
-            <Text style={styles.momentumSub}>{t.allClearSub}</Text>
+            <Text style={styles.clearSubtitle}>{t.allClearSub}</Text>
           </View>
         )}
+
+        <View style={styles.bentoGrid}>
+          <View style={styles.bentoRow}>
+            <BentoTile label={t.statOverdue} value={metrics.overdue} bg={COLORS.warningContainer} accent={COLORS.warning} />
+            <BentoTile label={t.statUpcoming} value={metrics.upcoming} bg={COLORS.infoContainer} accent={COLORS.info} />
+          </View>
+          <View style={styles.bentoRow}>
+            <BentoTile label={t.statHighPriority} value={metrics.highPriority} bg={COLORS.accentContainer} accent={COLORS.accentText} />
+            <BentoTile label={t.statDoneTotal} value={metrics.doneTotal} bg={COLORS.successContainer} accent={COLORS.success} />
+          </View>
+        </View>
 
         {/* Recently Completed History */}
         {recentCompleted.length > 0 && (
@@ -371,75 +258,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.md,
-  },
-  kicker: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: 2,
-  },
-  screenTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 34,
-    fontWeight: "700",
-    letterSpacing: -0.9,
-  },
-  circleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.surface,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   content: {
     paddingHorizontal: SPACING.xl,
-    paddingBottom: 132,
+    paddingBottom: 24,
   },
-  momentumCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.xxl,
-    padding: SPACING.xl,
-    marginBottom: SPACING.md,
-  },
-  momentumTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: SPACING.lg,
-  },
-  momentumPct: {
-    color: COLORS.textPrimary,
-    fontSize: 42,
-    fontWeight: "800",
-    letterSpacing: -1.5,
-  },
-  momentumSub: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    marginTop: 2,
-  },
-  statusBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 18,
-    backgroundColor: COLORS.accentContainer,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statusBadgeDone: {
-    backgroundColor: COLORS.success,
-  },
+  clearSubtitle: {color:COLORS.textSecondary,fontSize:14,lineHeight:21,marginTop:6},
   progressTrack: {
-    height: 12,
+    height: 6,
     borderRadius: 6,
     backgroundColor: COLORS.surfaceElevated,
     overflow: "hidden",
@@ -450,6 +275,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.accent,
   },
   bentoGrid: {
+    marginTop:16,
     gap: 10,
     marginBottom: SPACING.xl,
   },
@@ -536,12 +362,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   upNextActions: {
+    flexWrap:"wrap",
     flexDirection: "row",
     gap: 8,
     marginTop: SPACING.lg,
   },
   primaryBtn: {
-    flex: 1,
+    flexGrow: 1,
+    paddingHorizontal:14,
     height: 44,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.accent,

@@ -1,6 +1,7 @@
 import { createConfigurableVerifier } from "./appCheck.js";
 import { createGeminiClient } from "./geminiClient.js";
-import { createCoreHandler } from "./handler.js";
+import { MAX_AUDIO_REQUEST_BYTES } from "./audio.js";
+import { MAX_REQUEST_BYTES, createCoreHandler } from "./handler.js";
 import { renderPrivacyPolicyHtml, renderTermsHtml } from "./legalPages.js";
 import { InMemoryRateLimitStore } from "./rateLimiter.js";
 
@@ -11,6 +12,7 @@ import { InMemoryRateLimitStore } from "./rateLimiter.js";
 export interface WorkerEnv {
   GEMINI_API_KEY: string;
   GEMINI_MODEL?: string;
+  GEMINI_AUDIO_MODEL?: string;
   ALLOWED_ORIGINS?: string;
   ALLOW_UNVERIFIED_DEV?: string;
   SUPPORT_EMAIL?: string;
@@ -29,6 +31,7 @@ export default {
           ok: true,
           service: "bubble-ai-backend",
           model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+          audioModel: env.GEMINI_AUDIO_MODEL || "gemini-3.1-flash-lite",
           legal: {
             privacy: `${url.origin}/privacy`,
             terms: `${url.origin}/terms`,
@@ -79,12 +82,32 @@ export default {
       headers[key] = value;
     });
 
-    const rawBody = request.method === "POST" ? await request.text() : "";
+    const audioRequest = path === "/parseAudio";
+    let rawBody = "";
+    if (request.method === "POST" && request.body) {
+      const limit = audioRequest ? MAX_AUDIO_REQUEST_BYTES : MAX_REQUEST_BYTES;
+      const reader = request.body.getReader();
+      const decoder = new TextDecoder();
+      let size = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          return Response.json({ error: "payload_too_large" }, { status: 413 });
+        }
+        rawBody += decoder.decode(value, { stream: true });
+      }
+      rawBody += decoder.decode();
+    }
 
     const handler = createCoreHandler({
       llmClient: createGeminiClient({
         apiKey: env.GEMINI_API_KEY,
-        model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+        model: audioRequest
+          ? env.GEMINI_AUDIO_MODEL || "gemini-3.1-flash-lite"
+          : env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       }),
       rateLimiter: workerRateLimiter,
       integrityVerifier: createConfigurableVerifier({
@@ -100,7 +123,7 @@ export default {
     const result = await handler({
       method: request.method,
       headers,
-      rawBody,
+      rawBody, audioRequest,
     });
 
     return new Response(

@@ -31,17 +31,17 @@ export interface CategoryMeta {
 export const CATEGORY_META: Record<TaskCategory, CategoryMeta> = {
   personal: {
     label: "Personal",
-    color: "#B4A99E",
+    color: "#E8D7C7",
     tint: "rgba(180, 169, 158, 0.14)",
   },
   work: {
     label: "Work",
-    color: "#60A5FA",
+    color: "#9BCBFF",
     tint: "rgba(96, 165, 250, 0.14)",
   },
   errands: {
     label: "Errands",
-    color: "#FBBF24",
+    color: "#FFCE89",
     tint: "rgba(251, 191, 36, 0.14)",
   },
   calls: {
@@ -51,7 +51,7 @@ export const CATEGORY_META: Record<TaskCategory, CategoryMeta> = {
   },
   health: {
     label: "Health",
-    color: "#34D399",
+    color: "#75E8CB",
     tint: "rgba(52, 211, 153, 0.14)",
   },
   bills: {
@@ -68,6 +68,25 @@ export const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
   weekly: "Weekly",
   monthly: "Monthly",
 };
+
+const categories = {
+  mr: {personal:"वैयक्तिक",work:"काम",errands:"बाहेरची कामे",calls:"फोन",health:"आरोग्य",bills:"बिले"},
+  hi: {personal:"निजी",work:"काम",errands:"बाहर के काम",calls:"फ़ोन",health:"सेहत",bills:"बिल"},
+};
+
+const repeats = {
+  mr: {none:"एकदाच",daily:"दररोज",weekdays:"सोम ते शुक्र",weekly:"दर आठवड्याला",monthly:"दर महिन्याला"},
+  hi: {none:"एक बार",daily:"हर दिन",weekdays:"सोम से शुक्र",weekly:"हर हफ़्ते",monthly:"हर महीने"},
+  en: RECURRENCE_LABELS,
+};
+
+export function categoryLabel(category:TaskCategory, locale:"en"|"mr"|"hi") {
+  return locale === "en" ? CATEGORY_META[category]?.label ?? "" : categories[locale][category] ?? "";
+}
+
+export function recurrenceLabel(recurrence:TaskRecurrence, locale:"en"|"mr"|"hi") {
+  return repeats[locale][recurrence] ?? "";
+}
 
 function daysInMonth(year: number, monthZeroBased: number): number {
   return new Date(Date.UTC(year, monthZeroBased + 1, 0)).getUTCDate();

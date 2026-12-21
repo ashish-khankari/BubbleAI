@@ -10,6 +10,7 @@ build/
 /ios/
 
 # Local env files & build outputs
+/bundle.js
 .env
 .env.*
 !.env.example
@@ -18,3 +19,6 @@ build/
 *.keystore
 *.jks
 *.log
+
+# Expo prebuild copies the Android Firebase client config into the app module.
+!/google-services.json

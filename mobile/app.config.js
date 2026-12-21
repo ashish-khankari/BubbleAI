@@ -4,7 +4,7 @@
  * SECURITY:
  * - The Gemini API key is NEVER placed in Expo config or EXPO_PUBLIC_* env vars.
  * - Only the backend proxy URL (`EXPO_PUBLIC_BACKEND_URL`) is injected;
- *   when unset, the app runs cleanly in offline/local mock mode.
+ *   when unset, voice captures are drafts awaiting AI review.
  *
  * Uses CommonJS (.js) so `eas-cli`, Expo SDK 52, and EAS Cloud Prebuild
  * always load it reliably across Node versions without TS transpiler issues.
@@ -14,28 +14,37 @@ module.exports = ({ config }) => ({
   name: "Bubble AI",
   slug: "bubble-ai",
   owner: "ashishkhankari",
-  version: "0.1.1",
+  version: "0.2.2",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
   userInterfaceStyle: "dark",
-  newArchEnabled: false, // Stable compatibility for custom Kotlin overlay service + expo-speech-recognition
+  newArchEnabled: false, // Stable compatibility for custom Kotlin overlay service
   platforms: ["android"],
   splash: {
     image: "./assets/splash-icon.png",
     resizeMode: "contain",
-    backgroundColor: "#0D0D0E",
+    backgroundColor: "#18152F",
   },
   android: {
     package: "com.bubbleai.app",
-    versionCode: 3,
+    googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
+    versionCode: 7,
+    blockedPermissions: [
+      "android.permission.ACCESS_FINE_LOCATION",
+      "android.permission.ACTIVITY_RECOGNITION",
+      "com.google.android.gms.permission.AD_ID",
+      "android.permission.ACCESS_ADSERVICES_AD_ID",
+      "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+    ],
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       monochromeImage: "./assets/monochrome-icon.png",
-      backgroundColor: "#0D0D0E",
+      backgroundColor: "#18152F",
     },
     // Permissions are also reinforced by plugins/withBubbleOverlay.js
     permissions: [
+      "android.permission.ACCESS_COARSE_LOCATION",
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.RECORD_AUDIO",
       "android.permission.POST_NOTIFICATIONS",
@@ -67,28 +76,20 @@ module.exports = ({ config }) => ({
           compileSdkVersion: 36,
           targetSdkVersion: 36,
           buildToolsVersion: "36.0.0",
+          // Compatible with React Native 0.76 and the libraries shared with Firebase.
+          kotlinVersion: "2.0.21",
         },
       },
     ],
     [
       "expo-notifications",
       {
-        color: "#FF6440",
+        color: "#FFEDC3",
         defaultChannel: "task-reminders",
       },
     ],
-    [
-      "expo-speech-recognition",
-      {
-        microphonePermission:
-          "Bubble AI needs microphone access to convert your voice into tasks using Android on-device speech recognition. Audio is never uploaded or stored.",
-        androidSpeechServicePackages: [
-          "com.google.android.googlequicksearchbox",
-          "com.google.android.as",
-        ],
-      },
-    ],
     "./plugins/withBubbleOverlay",
+    "./plugins/withFirebaseAnalytics",
   ],
   extra: {
     eas: {

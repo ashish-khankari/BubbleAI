@@ -135,8 +135,8 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       <h2>1. Overview</h2>
       <p>
         ${APP_NAME} is a privacy-first voice-to-task Android app developed by ${DEVELOPER_NAME}.
-        We built ${APP_NAME} so your tasks stay on your own device without requiring an account,
-        cloud database, or tracking profile.
+        We built ${APP_NAME} so your tasks stay on your own device without requiring an email address,
+        cloud task database, or advertising profile.
       </p>
     </section>
 
@@ -144,26 +144,28 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       <h2>2. Data Stored Locally on Your Device</h2>
       <ul>
         <li><strong>Tasks &amp; App Preferences:</strong> Your task titles, due dates, priorities, categories, recurrence schedules, notes, and settings are stored strictly locally on your device in an on-device SQLite database.</li>
-        <li><strong>No User Accounts:</strong> ${APP_NAME} does not require sign-up, login, email, phone number, or personal profile information.</li>
-        <li><strong>Voice Audio Never Uploaded:</strong> Speech-to-text conversion is performed by Android's built-in SpeechRecognizer service. ${APP_NAME} never records, saves, or uploads raw audio files to our servers.</li>
+        <li><strong>Device storage</strong> Signing in does not back up, sync, hide or separate tasks by account. Anyone using the app on the same device can see its local tasks, including after you sign out.</li>
+        <li><strong>Optional AI voice</strong> With separate permission, tapping the microphone in the app or floating bubble captures up to 20 seconds of audio in memory. Recording ends when you pause, finish or cancel. Cancel before upload to discard the clip. Bubble does not save audio files or queue recordings for later upload. You can turn AI voice off in Settings and use typed input instead.</li>
       </ul>
     </section>
 
     <section>
       <h2>3. Transient AI Processing (Online Mode)</h2>
       <p>
-        When your device is connected to the internet and you speak a task command, ${APP_NAME} sends a minimal JSON request over encrypted HTTPS (TLS) to our stateless backend proxy hosted on Cloudflare Workers, which forwards it to the Google Gemini API strictly to convert your spoken text into structured task fields (title, due time, category, priority, recurrence, or action target).
+        Bubble sends voice clips or typed commands over HTTPS through its Cloudflare Worker to Google Gemini for transcription and task interpretation. Google processes requests under its <a href="https://ai.google.dev/gemini-api/terms">Gemini API terms</a>. Google’s retention and use of submitted content can depend on the service tier. Avoid including sensitive information.
       </p>
       <ul>
-        <li><strong>What is sent transiently:</strong> The recognized text transcript (max 300 characters), current local date/time &amp; timezone, selected language mode, a random anonymous app-installation ID (used solely for abuse/rate limiting), and up to 50 open task titles/due times/statuses so voice commands can update or reschedule existing tasks.</li>
+        <li><strong>What is sent transiently:</strong> The voice clip or text command (up to 300 characters for text), current local date/time &amp; timezone, selected language mode, a random anonymous app-installation ID (used solely for abuse/rate limiting), and up to 50 open task titles/due times/statuses so voice commands can update or reschedule existing tasks.</li>
         <li><strong>Zero Server Storage &amp; Zero Transcript Logging:</strong> Our backend is completely stateless. We do <strong>not</strong> store your tasks, transcripts, notes, or personal data in any database or log file. Requests are discarded immediately after returning the parsed JSON response.</li>
-        <li><strong>Offline Fallback:</strong> If you are offline or unreachable, ${APP_NAME} processes commands 100% locally on your device using built-in rules.</li>
+        <li><strong>Voice tasks</strong> Clear new tasks can save automatically after a short countdown. You can cancel, edit or undo a save. The floating bubble can store tasks and schedule reminders while the main app is closed. Failed AI requests are not queued for later submission.</li>
       </ul>
     </section>
 
     <section>
       <h2>4. Android Permissions &amp; Why We Ask for Them</h2>
       <ul>
+        <li><strong>Approximate location (<code>ACCESS_COARSE_LOCATION</code>)</strong> is optional. Selecting “Use my location” in Live sky requests a single foreground reading. Bubble rounds the coordinates to one decimal place, stores them in local settings and calculates the sky on your phone. Bubble does not send these coordinates to its servers or AI provider. Select a city or the time zone estimate to replace the saved coordinates.</li>
+        <li><strong>Motion</strong> from the accelerometer shifts the illustrated hills while the sky is on screen. Bubble does not save or transmit tilt readings.</li>
         <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Used only when you actively tap the in-app mic or floating bubble to dictate a task. ${APP_NAME} never listens passively in the background.</li>
         <li><strong>Display Over Other Apps (<code>SYSTEM_ALERT_WINDOW</code>):</strong> Optional permission enabled by you to show the floating quick-capture voice button over other apps. You can turn it off anytime in Settings or from its persistent notification.</li>
         <li><strong>Notifications &amp; Exact Alarms (<code>POST_NOTIFICATIONS</code>, <code>SCHEDULE_EXACT_ALARM</code>):</strong> Used strictly to deliver your scheduled task reminders on time.</li>
@@ -178,8 +180,10 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       </p>
       <ul>
         <li><strong>Cloudflare Workers (Cloudflare, Inc.):</strong> Stateless HTTPS API routing and rate limiting.</li>
-        <li><strong>Google Gemini API (Google LLC):</strong> Transient natural-language parsing of task text into structured JSON.</li>
-        <li><strong>Android System SpeechRecognizer &amp; Google Play Services:</strong> On-device/system voice recognition and Play Store app distribution (and Google Play Billing if you choose to purchase optional Pro features).</li>
+        <li><strong>Google Gemini API (Google LLC):</strong> Speech transcription and interpretation of spoken and typed tasks.</li>
+        <li><strong>Firebase Authentication (Google LLC)</strong> Guest mode uses an anonymous Firebase identifier when online. Optional email and Google sign-in use Firebase to manage an account ID, email address, linked provider information and authentication credentials. Google sign-in can also provide your profile name and photo. Firebase maintains a local session and handles email verification and password resets. Bubble does not send your password or sign-in tokens to its AI service. See <a href="https://firebase.google.com/support/privacy">Firebase privacy information</a>.</li>
+        <li><strong>Google Analytics for Firebase (Google LLC)</strong> Bubble uses automatic app usage events, such as first opens and session starts, along with an app-instance identifier and device information. Bubble disables advertising ID collection and ad personalization. It does not send task titles, notes, transcripts or audio as Analytics events. See <a href="https://support.google.com/analytics/answer/11582702">Google’s Analytics data disclosures</a>.</li>
+        <li><strong>Android</strong> Provides microphone access on request. Google Play handles app distribution.</li>
       </ul>
     </section>
 
@@ -190,7 +194,8 @@ export function renderPrivacyPolicyHtml(supportEmail?: string): string {
       </p>
       <ul>
         <li>Delete any individual task directly inside ${APP_NAME}.</li>
-        <li>Permanently erase all tasks, metrics, reminders, and settings in one tap via <strong>Settings &rarr; Delete all my data</strong>.</li>
+        <li>Delete the current Firebase identity via <strong>Settings &rarr; Account &rarr; Delete account</strong>. You may need to sign in again first. This does not delete your Google account or the tasks stored on your phone. To request account deletion without the app, contact the developer using the contact details below from the email address linked to your Bubble account.</li>
+        <li>Erase local tasks, metrics, reminders and settings and sign out via <strong>Settings &rarr; Clear data on this phone</strong>. Clearing local storage does not delete your Firebase account. Delete an anonymous guest identity first if desired, as it cannot be recovered by email.</li>
         <li>Uninstalling ${APP_NAME} also removes all locally stored app data from your device.</li>
       </ul>
     </section>
@@ -234,7 +239,7 @@ export function renderTermsHtml(supportEmail?: string): string {
       <ul>
         <li>${APP_NAME} is a personal voice-to-task productivity tool designed solely to create, update, reschedule, and organize your tasks and reminders.</li>
         <li>You agree not to misuse the AI parsing endpoint for general chat, automated scraping, code generation, prompt injection, abusive content, or harmful/illegal queries. Automated guardrails reject non-task or unsafe requests.</li>
-        <li>To keep the service fast and available for everyone, reasonable fair-use rate limits (such as hourly and daily AI parsing caps per device) apply. When limits or network issues occur, the App falls back to on-device parsing.</li>
+        <li>To keep the service fast and available for everyone, reasonable fair-use rate limits (such as hourly and daily AI parsing caps per device) apply. When limits or network issues prevent AI processing, you can retry later or create a task manually.</li>
       </ul>
     </section>
 

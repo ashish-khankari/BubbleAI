@@ -25,7 +25,12 @@ export type VoiceIntent =
 
 export type RejectReason = "not_a_task" | "unsafe" | "too_long" | null;
 
+export type AlertMode = "smart" | "gentle" | "standard" | "important" | "voice" | "silent";
+export type AlertTone = "sunrise" | "breeze" | "orbit";
+
 export interface Task {
+  alertMode?: AlertMode | null;
+  reminderMinutesBefore?: number | null;
   id: string;
   title: string;
   status: StoredTaskStatus; // Note: "stale" is NEVER stored; always computed!
@@ -35,7 +40,7 @@ export interface Task {
   recurrence: TaskRecurrence;
   notes: string | null;
   rawTranscript: string | null; // Preserved so STT mistakes can be edited quickly
-  needsReview: boolean; // True when captured offline or during backend failure
+  needsReview: boolean; // Legacy records only
   notificationId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +59,7 @@ export interface OpenTaskRef {
 }
 
 export interface ParsedTaskItem {
+  reminder_minutes_before?: number | null;
   title: string;
   due: string | null;
   priority: TaskPriority;
@@ -79,13 +85,20 @@ export interface ParseResponse {
 }
 
 export interface AppSettings {
+  alertMode?: AlertMode;
+  alertTone?: AlertTone;
+  progressiveAlerts?: boolean;
+  reminderCards?: boolean;
+  announcementLanguage?: UiLanguage;
   onboardingCompleted: boolean;
+  guestRequested?: boolean;
   consentAccepted: boolean;
   bubbleEnabled: boolean;
   language: LanguageMode;
   uiLanguage: UiLanguage;
   reminderLeadMinutes: number; // 0 = off, else 10 / 15 / 30 / 60 min before due
   timezone: string;
+  skyLocation?: string;
 }
 
 export interface TesterStats {
@@ -107,7 +120,7 @@ export interface UndoEntry {
 }
 
 /**
- * Pending voice action awaiting 3-second auto-save, user confirmation (delete),
+ * Pending voice action awaiting smart auto-save, user confirmation (delete),
  * or disambiguation ("Which one?").
  */
 export interface PendingConfirmation {
@@ -116,7 +129,7 @@ export interface PendingConfirmation {
   transcript: string;
   tapTimestampMs: number;
   response: ParseResponse;
-  offlineFallback: boolean;
+  autoSaveMs: 0 | 3000 | 5000;
   /** Default revival due label shown in confirmation card when reviving a stale task without an explicit date */
   revivalDefaultLabel?: string;
   /** Pre-resolved target task for update_status / reschedule / delete_task */

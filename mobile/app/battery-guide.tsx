@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { SkyHeader } from "../src/components/SkyHeader";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { AppIcon } from "../src/components/AppIcon";
@@ -117,19 +118,8 @@ export default function BatteryGuideScreen() {
     manufacturer.charAt(0).toUpperCase() + manufacturer.slice(1);
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={styles.backBtn}
-        >
-          <AppIcon name="arrow-back" size={21} color={COLORS.textPrimary} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Background setup</Text>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={["left","right","bottom"]}>
+      <SkyHeader title="Background setup" back={() => router.back()}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -220,24 +210,6 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-  },
-  backBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  headerTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: "600",
-    marginLeft: 2,
   },
   content: {
     paddingHorizontal: SPACING.xl,

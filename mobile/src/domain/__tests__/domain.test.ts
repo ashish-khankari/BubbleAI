@@ -1,3 +1,5 @@
+import { resolvedMode } from "../alerts";
+import { voiceSaveDelay } from "../voiceSave";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -11,6 +13,7 @@ import {
   parseNaturalDueDate,
 } from "../dateParser";
 import { runLocalPreCheck, runOfflineGuardrailCheck } from "../guardrails";
+import { validateClientParseResponse } from "../voiceSchema";
 import { parseTranscriptMock } from "../mockParser";
 import {
   computeNextRecurrenceDue,
@@ -23,6 +26,72 @@ import {
   pickBestAlternative,
 } from "../transcriptNormalizer";
 import type { Task } from "../../types";
+import {dailyDeck} from "../dailyDeck";
+import {moonPath, skyAt, skyCoordinates} from "../sky";
+import {reminderExamples} from "../../i18n/onboarding";
+import {shouldCreateGuest,validateEmailForm} from "../auth";
+import {accountCopy} from "../../i18n/onboarding";
+import type {LanguageMode} from "../../types";
+
+test("Guest retry needs consent, an explicit choice, connectivity and no session", () => {
+  for (const accepted of [false,true]) for (const requested of [false,true]) {
+    assert.equal(shouldCreateGuest(accepted,requested,true,null),false);
+    assert.equal(shouldCreateGuest(accepted,requested,false,null),accepted && requested);
+  }
+  for (const anonymous of [true,false]) {
+    assert.equal(shouldCreateGuest(true,true,false,{anonymous,email:null,google:false,verified:false}),false);
+  }
+});
+
+test("Email registration, login and reset have separate validation rules", () => {
+  assert.equal(validateEmailForm("register"," bubble@example.com ","abcde "),"ok");
+  assert.equal(validateEmailForm("register","a@example.com","short"),"weak");
+  assert.equal(validateEmailForm("login","a@example.com","short"),"ok");
+  assert.equal(validateEmailForm("login","a@example.com",""),"emptyPassword");
+  assert.equal(validateEmailForm("reset","a@example.com",""),"ok");
+  for (const address of ["","abc","a@b","a @example.com"]) {
+    assert.equal(validateEmailForm("reset",address,""),"badEmail");
+  }
+});
+
+test("Welcome and account options are available in each display language", () => {
+  for (const locale of ["hi","mr","en"] as const) {
+    const tr=accountCopy(locale);
+    for (const key of ["guest","google","email","register","reset","intro","deleteAccount"] as const) {
+      assert.ok(tr(key).length>0);
+      if (locale!=="en") assert.match(tr(key),/[\u0900-\u097F]/);
+    }
+  }
+});
+
+test("Welcome examples produce one timed reminder in every speech mode", () => {
+  const expected = {
+    "en-IN":"Call Mum", "hi-IN":"माँ को फोन करो", "mr-IN":"आईला फोन कर", mixed:"Call Aai",
+  };
+  for (const language of Object.keys(reminderExamples) as LanguageMode[]) {
+    const parsed = parseTranscriptMock({
+      transcript:reminderExamples[language], language, openTasks:[],
+      now:new Date("2026-12-31T23:55:00+05:30"), timezone:"Asia/Kolkata",
+    });
+    assert.equal(parsed.intent,"create_task");
+    assert.equal(parsed.tasks.length,1);
+    assert.equal(parsed.tasks[0].title,expected[language]);
+    assert.equal(parsed.tasks[0].due,"2027-01-01T08:00:00+05:30");
+  }
+});
+
+test("AI responses keep advance alerts and cannot mutate unknown tasks",()=>{
+  const base={intent:"create_task",confidence:0.95,needs_clarification:false,
+    tasks:[{title:"Dentist",due:"2026-12-20T09:00:00+05:30",priority:"normal",notes:null,reminder_minutes_before:30}],
+    reject_reason:null,target:null};
+  const ok=validateClientParseResponse(base,[]);
+  assert.ok(ok.ok);
+  assert.equal(ok.data.tasks[0].reminder_minutes_before,30);
+  const change={...base,intent:"reschedule",tasks:[],target:{task_id:"meeting",new_status:null,new_due:base.tasks[0].due}};
+  assert.equal(validateClientParseResponse(change,[]).ok,false);
+  assert.equal(validateClientParseResponse(change,[{id:"meeting",title:"Standup"}]).ok,true);
+  assert.equal(validateClientParseResponse({...base,tasks:[]},[]).ok,false);
+});
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
@@ -43,6 +112,61 @@ function makeTask(overrides: Partial<Task>): Task {
     ...overrides,
   };
 }
+
+test("Daily deck keeps overdue items, excludes tomorrow and resets progress at local midnight", () => {
+  const rows = [
+    makeTask({id:"anytime"}),
+    makeTask({id:"tomorrow", due:"2026-12-06T00:00:00+05:30"}),
+    makeTask({id:"evening", due:"2026-12-05T22:30:00+05:30"}),
+    makeTask({id:"overdue", due:"2026-12-04T20:00:00+05:30"}),
+    makeTask({id:"done", status:"completed", completedAt:"2026-12-05T00:00:00+05:30"}),
+    makeTask({id:"old", status:"completed", completedAt:"2026-12-04T23:59:59+05:30"}),
+  ].map(task=>({...task,isStale:false}));
+  const first=dailyDeck(rows,new Date("2026-12-05T18:29:59Z"),"Asia/Kolkata");
+  assert.deepEqual(first.open.map(t=>t.id),["overdue","evening","anytime"]);
+  assert.equal(first.done,1);
+  assert.equal(first.future,1);
+  const next=dailyDeck(rows,new Date("2026-12-05T18:30:00Z"),"Asia/Kolkata");
+  assert.equal(next.done,0);
+  assert.equal(next.open.length,4);
+  assert.equal(next.future,0);
+});
+
+test("Sky follows local solar motion independently of task progress",()=>{
+  const at=(time:string)=>skyAt(new Date("2026-03-20T"+time+":00+05:30"),"Pune");
+  const am=at("08:00"),noon=at("12:30"),pm=at("17:00"),midnight=at("00:00");
+  assert.ok(am.sun.x<noon.sun.x && noon.sun.x<pm.sun.x);
+  assert.ok(noon.sun.y<am.sun.y && noon.sun.y<pm.sun.y);
+  assert.equal(midnight.sun.visibility,0);
+  assert.equal(midnight.stars,1);
+  assert.equal(noon.stars,0);
+  assert.notDeepEqual(am.colors,noon.colors);
+  assert.notEqual(noon.sun.x,skyAt(new Date("2026-03-20T12:30:00+05:30"),"Kolkata").sun.x);
+});
+
+test("Moon switches horizon, moves across the sky and changes illuminated area",()=>{
+  const samples=Array.from({length:24*31},(_,hour)=>skyAt(new Date(Date.UTC(2026,0,1,hour)),"Mumbai"));
+  assert.ok(samples.some(s=>s.moon.visibility===1 && s.sun.visibility===1));
+  assert.ok(samples.some(s=>s.night && s.moon.visibility===0));
+  assert.ok(samples.some(s=>s.moon.fraction<0.01));
+  assert.ok(samples.some(s=>s.moon.fraction>0.99));
+  assert.ok(samples.some(s=>s.moon.visibility && s.moon.x<0.35));
+  assert.ok(samples.some(s=>s.moon.visibility && s.moon.x>0.65));
+  for (const {moon,sun,colors} of samples) {
+    assert.ok([moon.x,moon.y,moon.rotation,sun.x,sun.y].every(Number.isFinite));
+    assert.ok(colors.every(color=>/^#[0-9a-f]{6}$/i.test(color)));
+  }
+  assert.notEqual(moonPath(0.1),moonPath(0.9));
+  assert.ok(moonPath(0.5).includes("L50 0"));
+});
+
+test("Sky accepts local fixes, ignores invalid coordinates and handles polar seasons",()=>{
+  const date=new Date("2026-06-21T00:00:00Z");
+  assert.deepEqual(skyCoordinates("-33.9,151.2",date),[-33.9,151.2]);
+  assert.deepEqual(skyCoordinates("99,999",date),skyCoordinates("",date));
+  assert.ok(skyAt(date,"80,0").sun.visibility>0);
+  assert.equal(skyAt(date,"-80,0").sun.visibility,0);
+});
 
 test("Stale calculation: never stored, computed only when pending/in_progress and due < now", () => {
   const now = new Date("2026-12-05T18:00:00+05:30");
@@ -633,4 +757,68 @@ test("Offline parser extracts category + recurrence and resolves time-based & st
     openTasks: [],
   });
   assert.equal(filler.intent, "reject");
+});
+
+test("Code-switched clocks keep the action and its script", () => {
+  const now = new Date("2026-12-05T14:00:00+05:30");
+  for (const [transcript, clock, title] of [
+    ["उद्या सकाळी साडे सात वाजता आईला फोन कर", "07:30", "आईला फोन कर"],
+    ["कल शाम सवा छह बजे बिल भरो", "18:15", "बिल भरो"],
+    ["Udyaa sakaali aath wajta send report", "08:00", "Send report"],
+    ["Udya sakali eight vajta send report", "08:00", "Send report"],
+    ["कल संध्याकाळी पावणे नऊ वाजता पापा को फोन करो", "20:45", "पापा को फोन करो"],
+    ["उद्या रात्री ९ला client call", "21:00", "Client call"],
+    ["उद्या सुबह साढ़े ८ बजे report पाठव", "08:30", "Report पाठव"],
+  ]) {
+    const result = parseTranscriptMock({transcript, now, language: "mixed", openTasks: []});
+    assert.equal(result.tasks[0]?.due, "2026-12-06T" + clock + ":00+05:30", transcript);
+    assert.equal(result.tasks[0]?.title, title, transcript);
+  }
+});
+
+test("Separate timed commands but keep a shopping list together", () => {
+  const now = new Date("2026-12-05T14:00:00+05:30");
+  const parse = (transcript: string) => parseTranscriptMock({ transcript, now, openTasks: [] }).tasks;
+  assert.deepEqual(parse("आज शाम पांच बजे pay bill आणि उद्या सुबह आठ बजे call Ravi").map(t => t.due),
+    ["2026-12-05T17:00:00+05:30", "2026-12-06T08:00:00+05:30"]);
+  assert.equal(parse("दूध आणि ब्रेड घेऊन ये").length, 1);
+  assert.equal(parse("आजोबांना फोन कर")[0].due, null);
+});
+
+test("Voice auto-save waits three seconds for one task, five for a batch", () => {
+  const now = Date.parse("2026-12-19T09:00:00+05:30");
+  const zone = "Asia/Kolkata";
+  const parsed = validateClientParseResponse({
+    intent: "create_task", confidence: 0.9, needs_clarification: false, reject_reason: null, target: null,
+    tasks: [{ title: "आईला फोन कर", priority: "normal", notes: null, due: null }]
+  });
+  assert.ok(parsed.ok);
+  const result = parsed.data;
+  const task = result.tasks[0];
+  const other = { ...task, title: "Call दोस्त", due: "2026-12-20T00:05:00+05:30", reminder_minutes_before: 15 };
+  assert.equal(voiceSaveDelay(result, [], zone, now), 3000);
+  assert.equal(voiceSaveDelay({ ...result, tasks: [other] }, [], zone, now), 3000);
+  assert.equal(voiceSaveDelay({ ...result, tasks: [task, other] }, [], zone, now), 5000);
+  for (const intent of ["reschedule", "update_status", "delete_task", "reject"] as const)
+    assert.equal(voiceSaveDelay({ ...result, intent }, [], zone, now), 0);
+  for (const patch of [
+    { confidence: 0.89 }, { confidence: NaN }, { needs_clarification: true },
+    { tasks: [task, task] }, { tasks: [] }, { tasks: [{ ...other, due: new Date(now + 5000).toISOString() }] },
+    { tasks: [{ ...task, recurrence: "weekly" as const }] },
+  ]) assert.equal(voiceSaveDelay({ ...result, ...patch }, [], zone, now), 0);
+  const duplicate = makeTask({ title: "  call   दोस्त", due: "2026-12-19T19:55:00Z" });
+  assert.equal(voiceSaveDelay({ ...result, tasks: [other] }, [duplicate], zone, now), 0);
+  assert.equal(voiceSaveDelay({ ...result, tasks: [other] }, [{ ...duplicate, status: "completed" }], zone, now), 3000);
+});
+
+test("Smart alert predictions respect task priority, category and explicit choices",()=>{
+  assert.equal(resolvedMode("smart","normal","bills"),"important");
+  assert.equal(resolvedMode("smart","normal","health"),"important");
+  assert.equal(resolvedMode("smart","normal","work"),"standard");
+  assert.equal(resolvedMode("smart","normal","errands"),"gentle");
+  assert.equal(resolvedMode("smart","high","errands"),"important");
+  assert.equal(resolvedMode("smart","low","health"),"gentle");
+  for (const mode of ["silent","voice","gentle","standard","important"] as const) {
+    assert.equal(resolvedMode(mode,"high","health"),mode);
+  }
 });

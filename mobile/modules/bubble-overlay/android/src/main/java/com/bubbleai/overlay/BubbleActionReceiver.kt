@@ -46,7 +46,10 @@ class BubbleActionReceiver : BroadcastReceiver() {
       ACTION_RESTART_BUBBLE -> {
         if (!BubbleOverlayState.isEnabled(context)) return
         if (!Settings.canDrawOverlays(context)) return
-        if (BubbleOverlayState.isServiceRunning) return
+        BubbleOverlayState.activeService?.let {
+          it.ensureBubbleAttached()
+          return
+        }
         val serviceIntent = Intent(context, BubbleOverlayService::class.java).apply {
           action = BubbleOverlayService.ACTION_RESTART
           putExtra(BubbleOverlayService.EXTRA_LANGUAGE, BubbleOverlayState.getLanguage(context))
