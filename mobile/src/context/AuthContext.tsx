@@ -4,7 +4,8 @@ import {requireOptionalNativeModule} from "expo-modules-core";
 import type {Account, Result} from "../domain/auth";
 import {displayAccount, shouldCreateGuest} from "../domain/auth";
 import {useApp} from "./AppContext";
-import {backup,backupState,serial,type BackupAction} from "../db/backup";
+import {backup,backupState,openBackup,restoreMissing,serial,type BackupAction} from "../db/backup";
+import {planFeatures,tierFor,type Tier} from "../domain/plans";
 import {currentOwner,deleteRemote,removeRecovery} from "../services/cloud";
 
 // Only expose known failure categories. Native messages can contain task data.
@@ -32,10 +33,11 @@ const native = requireOptionalNativeModule<NativeAuth>("BubbleAuth");
 type AuthAction = (auth: NativeAuth) => Promise<Result>;
 type AuthState = {
   user: Account | null;
+  tier: Tier;
   perform: (action: AuthAction) => Promise<Result>;
   signOut: (remove?: boolean) => Promise<Result>;
-  cloud: {enabled:boolean; time?:string|null; status:string};
-  sync: (action:BackupAction)=>Promise<void>;
+  cloud: {enabled:boolean; time?:string|null; status:string; recovered?:number};
+  sync: (action:BackupAction|"restore")=>Promise<void>;
 };
 const Auth = createContext<AuthState | null>(null);
 
@@ -44,9 +46,10 @@ function snapshot() {
 }
 
 export function AuthProvider({children}: React.PropsWithChildren) {
-  const {ready, settings, tasks, updateSettings, isOffline, reloadAccount} = useApp();
+  const {ready, settings, tasks, updateSettings, isOffline, reloadAccount, reloadTaskList} = useApp();
   const [user, setUser] = useState(snapshot);
-  const uid=user && !user.anonymous ? user.uid : undefined;
+  const tier=tierFor(user);
+  const uid=planFeatures[tier].automaticBackup ? user?.uid : undefined;
   const [cloud,setCloud]=useState<AuthState["cloud"]>({enabled:false,status:"idle"});
   const perform = useCallback(async (action: AuthAction, removing=false): Promise<Result> => {
     if (!native) return "failed";
@@ -73,17 +76,27 @@ export function AuthProvider({children}: React.PropsWithChildren) {
     });
   }, [reloadAccount]);
 
-  const sync=useCallback(async(action:BackupAction)=>{
+  const sync=useCallback(async(action:BackupAction|"restore"|"open")=>{
     if(!uid) return;
     await serial(async()=>{
       if (currentOwner()!==uid) return;
-      if(action!=="check") setCloud(prev=>({...prev,status:"busy"}));
       let status=action==="now" || action==="enable" ? "verified":"idle";
+      let recovered:number|undefined;
       try {
-        if(await backup(uid,action)) {
+        if(action!=="check") setCloud(prev=>({...prev,status:"busy",recovered:undefined}));
+        let changed=false;
+        if(action==="restore" || action==="open") {
+          const result=action==="open" ? await openBackup(uid,tier,isOffline) : await restoreMissing(uid);
+          if(result) {
+            recovered=result.added;
+            changed=result.added>0 || action==="open";
+            status=!result.total?"emptyCopy":result.added?"recovered":"present";
+          } else if(result===null && action==="restore") status="noCopy";
+        } else changed=await backup(uid,action);
+        if(changed) {
           try { await reloadAccount(true); }
           catch { status="reminders"; }
-        }
+        } else if(action==="now" || action==="enable" || action==="restore") await reloadTaskList();
       } catch(e) {
         status=backupFailure(e);
       }
@@ -93,34 +106,30 @@ export function AuthProvider({children}: React.PropsWithChildren) {
         if(status==="verified" && !row?.synced_at) status="receipt";
         setCloud(prev=>{
           if(action==="check" && status==="idle" && prev.time===row?.synced_at && prev.enabled===!!row?.enabled) return prev;
-          return {enabled:!!row?.enabled,time:row?.synced_at,status};
+          return {enabled:!!row?.enabled,time:row?.synced_at,status,recovered};
         });
       } catch {
         if(currentOwner()===uid) setCloud(prev=>({...prev,status:"locked"}));
       }
     });
-  },[uid,reloadAccount]);
+  },[uid,tier,reloadAccount,reloadTaskList,isOffline]);
 
   useEffect(()=>{
     if(!ready||!uid) return;
-    let active=true;
-    void backupState(uid).then(row=>{
-      if(active && currentOwner()===uid) setCloud({enabled:!!row?.enabled,time:row?.synced_at,status:"idle"});
-    }).catch(()=>{});
-    return ()=>{active=false;};
-  },[uid,ready]);
+    void sync("open");
+  },[uid,ready,sync]);
 
   // Debounce local changes, including overlay writes discovered on foreground.
   const changes = tasks.map(task=>task.id+task.updatedAt).join(",");
   useEffect(()=>{
     if(!ready || !uid || !cloud.enabled || isOffline) return;
-    const timer=setTimeout(()=>void sync("check"),4200);
+    const timer=setTimeout(()=>void sync("check"),450);
     return ()=>clearTimeout(timer);
   },[ready,uid,cloud.enabled,isOffline,changes,settings,sync]);
   useEffect(()=>{
     if (!uid || !cloud.enabled || isOffline) return;
     const sub=AppState.addEventListener("change",state=>{
-      if(state==="active") void sync("check");
+      if(state==="active" || state==="background") void sync("check");
     });
     const retry=setInterval(()=>{if(AppState.currentState==="active") void sync("check");},60000);
     return ()=>{sub.remove();clearInterval(retry);};
@@ -155,7 +164,7 @@ export function AuthProvider({children}: React.PropsWithChildren) {
     return perform(auth => remove ? auth.deleteAccount() : auth.signOut(),remove);
   }, [perform, updateSettings]);
 
-  return <Auth.Provider value={{user,perform,signOut,cloud,sync}}>{children}</Auth.Provider>;
+  return <Auth.Provider value={{user,tier,perform,signOut,cloud,sync}}>{children}</Auth.Provider>;
 }
 
 export function useAuth() {

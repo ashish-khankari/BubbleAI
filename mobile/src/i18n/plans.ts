@@ -1,11 +1,12 @@
 import type {ResolvedLocale} from "./translations";
+import {planFeatures,tiers} from "../domain/plans";
 
 export function planCopy(locale:ResolvedLocale){
   const tr=(en:string,hi:string,mr:string)=>({en,hi,mr})[locale];
   const voice=tr("Voice commands","वॉइस कमांड","व्हॉइस कमांड");
   const typed=tr("Typed AI requests","लिखित AI अनुरोध","लिखित AI विनंत्या");
   const shots=tr("Screenshot tasks","स्क्रीनशॉट से काम","स्क्रीनशॉटवरून कामं");
-  const backup=tr("Cloud backup & restore","क्लाउड बैकअप और रीस्टोर","क्लाउड बॅकअप व पुनर्संचयित करणे");
+  const backup=tr("Automatic cloud backup & restore","ऑटो क्लाउड बैकअप और रीस्टोर","स्वयंचलित क्लाउड बॅकअप व पुनर्संचयित करणे");
   const core=tr("Unlimited manual tasks, offline lists and reminders","असीमित मैनुअल काम, ऑफ़लाइन सूची और रिमाइंडर","अमर्याद हाताने जोडलेली कामं, ऑफलाइन यादी आणि आठवणी");
   const mic=tr("Floating mic in English, Hindi and Marathi","अंग्रेज़ी, हिंदी और मराठी में फ़्लोटिंग माइक","इंग्रजी, हिंदी व मराठीत फ्लोटिंग माइक");
   const skies=tr("Advanced widgets & custom skies","उन्नत विजेट और मनपसंद आसमान","प्रगत विजेट व आवडीचे आकाश");
@@ -41,8 +42,8 @@ export function planCopy(locale:ResolvedLocale){
       [voice,tr("10 once","10 एक बार","१० एकदा"),"30","200"],
       [typed,"—","2","30"],[shots,"—","2","20"],
       [tr("AI task breakdowns","AI से काम के चरण","AI ने कामाचे टप्पे"),"—","—","10"],
-      [tr("Cloud backup","क्लाउड बैकअप","क्लाउड बॅकअप"),"—","✓","✓"],
-      [tr("Live device sync","लाइव सिंक","लाइव्ह सिंक"),"—","—","✓"],
+      [tr("Automatic backup","ऑटो बैकअप","स्वयंचलित बॅकअप"),...tiers.map(t=>planFeatures[t].automaticBackup?"✓":"—")],
+      [tr("Live device sync","लाइव सिंक","लाइव्ह सिंक"),...tiers.map(t=>planFeatures[t].plannedLiveSync?"✓":"—")],
       [tr("Home widgets","होम विजेट","होम विजेट"),"—",tr("Basic","बेसिक","मूलभूत"),tr("Advanced","उन्नत","प्रगत")],
       [tr("Morning briefings","सुबह का सारांश","सकाळचा आढावा"),"—","—","✓"],
       [tr("Smart rescheduling","स्मार्ट रीशेड्यूलिंग","स्मार्ट वेळापत्रक"),"—","—","✓"],

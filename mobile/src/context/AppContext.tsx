@@ -109,6 +109,7 @@ interface AppContextValue {
   editingTask: TaskWithComputed | null;
 
   refreshAll: () => Promise<void>;
+  reloadTaskList: () => Promise<Task[]>;
   reloadAccount: (restored?:boolean, deleted?:boolean) => Promise<void>;
   refreshPermissions: () => Promise<PermissionStatusMap>;
   requestUnrestrictedBattery: () => Promise<void>;
@@ -339,10 +340,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, [rawTasks, clockTick, settings.timezone]);
 
-  const reloadTasksAndStats = useCallback(async () => {
-    const loaded = await listAllTasks();
+  const reloadTaskList = useCallback(async () => {
+    const loaded=await listAllTasks();
     setRawTasks(loaded);
     setClockTick(Date.now());
+    return loaded;
+  }, []);
+
+  const reloadTasksAndStats = useCallback(async () => {
+    const loaded = await reloadTaskList();
     const nextStats = await computeTesterStats(loaded);
     setStats(nextStats);
     const loc = resolveUiLocale(
@@ -351,7 +357,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     await syncDailyStaleNudge(loaded, loc);
     return loaded;
-  }, []);
+  }, [reloadTaskList]);
 
   const refreshPermissions = useCallback(async (): Promise<PermissionStatusMap> => {
     const [overlay, mic, notif] = await Promise.all([
@@ -1195,6 +1201,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUndoEntry(null);
     setEditingTask(null);
     setPendingConfirmation(null);
+    // The task list must reflect the committed rows even if notification
+    // permissions or the native scheduler fail during account recovery.
+    await reloadTaskList();
     await cancelAllAppNotifications();
     const next=await loadSettings();
     settingsRef.current=next;
@@ -1209,7 +1218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const id=await syncTaskReminder(item,opts);
       if (id!==item.notificationId) await updateTask(item.id,{notificationId:id});
     }
-  },[getReminderOpts,reloadTasksAndStats,refreshVoice]);
+  },[getReminderOpts,reloadTaskList,reloadTasksAndStats,refreshVoice]);
 
   // Initial boot
   useEffect(() => {
@@ -1445,6 +1454,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     rejectionBanner,
     editingTask,
     refreshAll,
+    reloadTaskList,
     reloadAccount,
     refreshPermissions,
     requestUnrestrictedBattery,

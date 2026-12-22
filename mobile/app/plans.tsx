@@ -9,12 +9,12 @@ import Svg,{Path} from "react-native-svg";
 import {useApp} from "../src/context/AppContext";
 import {useAuth} from "../src/context/AuthContext";
 import {Glyph} from "../src/components/SkyFrame";
-import {PlanLandscape,highlights,type Tier} from "../src/components/PlanLandscape";
+import {PlanLandscape,highlights} from "../src/components/PlanLandscape";
+import {tiers,type Tier} from "../src/domain/plans";
 import {COLORS as c} from "../src/constants/theme";
 import {accountCopy} from "../src/i18n/onboarding";
 import {planCopy} from "../src/i18n/plans";
 
-const tiers:Tier[]=["guest","free","premium"];
 const icons={
   cloud:"M6 18a5 5 0 0 1-1-9.9A7 7 0 0 1 18.5 9a4.6 4.6 0 0 1-.5 9M12 21V11m-3 3 3-3 3 3",
   spark:"M9 4q.8 8 8 9-7.2 1-8 9-1-8-8-9 7-1 8-9ZM19 2q.2 3.5 3.5 4-3.3.5-3.5 4-.3-3.5-3.5-4Q18.7 5.5 19 2Z",
@@ -40,7 +40,7 @@ function Star({ink}:{ink:string}){
 export default function Plans(){
   const {uiLocale}=useApp();
   const s=uiLocale==="en"?latin:devanagari;
-  const {user}=useAuth();
+  const {tier:accountTier}=useAuth();
   const router=useRouter();
   const focused=useIsFocused();
   const insets=useSafeAreaInsets();
@@ -52,7 +52,7 @@ export default function Plans(){
   const [compare,setCompare]=useState(false);
   const tier=tiers[index];
   const accent=highlights[tier];
-  const current=user && !user.anonymous?1:0;
+  const current=tiers.indexOf(accountTier);
   const copy=planCopy(uiLocale);
   const tr=accountCopy(uiLocale);
   const price=(i:number)=>usd?(i===2?"US$4":"$0"):(i===2?"₹99":"₹0");

@@ -14,7 +14,7 @@ module.exports = ({ config }) => ({
   name: "Bubble AI",
   slug: "bubble-ai",
   owner: "ashishkhankari",
-  version: "0.2.5",
+  version: "0.2.6",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
@@ -29,7 +29,7 @@ module.exports = ({ config }) => ({
     allowBackup: false,
     package: "com.bubbleai.app",
     googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
-    versionCode: 10,
+    versionCode: 11,
     blockedPermissions: [
       "android.permission.ACCESS_FINE_LOCATION",
       "android.permission.ACTIVITY_RECOGNITION",

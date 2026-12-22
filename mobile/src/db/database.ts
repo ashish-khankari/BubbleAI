@@ -6,7 +6,7 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 /**
  * Opens and initializes the on-device SQLite database.
- * Local source of truth. Only an explicitly enabled, filtered snapshot goes to Firebase.
+ * Local source of truth. Only eligible accounts with active backup upload a filtered snapshot.
  */
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
@@ -54,6 +54,22 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
+
+    -- An empty database after reinstall is not a request to erase a backup.
+    -- Both the app and the Android overlay delete through this table. Parking
+    -- tasks on sign-out must never count as deleting the last task.
+    CREATE TRIGGER IF NOT EXISTS track_last_task_delete AFTER DELETE ON tasks
+    WHEN NOT EXISTS (SELECT 1 FROM tasks)
+    BEGIN
+      INSERT OR REPLACE INTO settings(key,value)
+        SELECT 'emptyByDelete:' || value, '1' FROM settings
+        WHERE key='taskOwner' AND value <> ''
+          AND NOT EXISTS (SELECT 1 FROM parked_tasks WHERE uid=settings.value);
+    END;
+    CREATE TRIGGER IF NOT EXISTS clear_last_task_delete AFTER INSERT ON tasks
+    BEGIN
+      DELETE FROM settings WHERE key='emptyByDelete:' || (SELECT value FROM settings WHERE key='taskOwner');
+    END;
 
     -- On-device tester metrics ONLY (never uploaded automatically)
     CREATE TABLE IF NOT EXISTS tester_events (

@@ -4,7 +4,7 @@ import {useIsFocused} from "@react-navigation/native";
 import Animated,{cancelAnimation,Easing,useAnimatedStyle,useReducedMotion,useSharedValue,withRepeat,withTiming} from "react-native-reanimated";
 import Svg,{Circle,Defs,Ellipse,G,LinearGradient,Path,RadialGradient,Rect,Stop} from "react-native-svg";
 
-export type Tier = "guest"|"free"|"premium";
+import type {Tier} from "../domain/plans";
 
 // Sky, haze, horizon, distant and nearby ridges, silk and its shaded edge.
 const palettes={

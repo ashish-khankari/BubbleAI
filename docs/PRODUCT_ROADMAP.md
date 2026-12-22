@@ -45,7 +45,7 @@ All allowances below are **per month** unless marked otherwise. These are produc
 | Live sky | Included | Included | Included |
 | Home screen widgets | To decide | Basic | Advanced |
 | Completion celebrations | Basic | Basic | Personalized |
-| Optional backup and restore | Local only | Included | Included |
+| Automatic backup and restore | Local only | On by default | On by default |
 | Live cross-device sync | — | — | Planned |
 | Smart rescheduling, memory, habits and location reminders | — | — | Planned |
 | Shared-message import, spoken responses and reminder escalation | — | — | Planned |
@@ -146,11 +146,11 @@ The optimization target is about **₹0.077 per voice request** at 1,200 text in
 | Component | Proposed role |
 |---|---|
 | Firebase Authentication | Guest access with optional Google, username or email sign-in. |
-| Firebase Firestore and Functions | [Opt-in backup and recovery codes](FIREBASE_SETUP.md). Guests use local storage. |
+| Firebase Firestore and Functions | [Automatic backup and recovery codes](FIREBASE_SETUP.md). Guests use local storage. |
 | Google Play Billing | Monthly subscription, purchase restoration, renewal and subscription management. |
 | Cloudflare Workers | Existing AI backend. Add token verification, purchase validation and server-side quota checks. |
 | Cloudflare D1 | Proposed storage for minimal account records, usage counters and verified subscription access. |
-| SQLite | Keep local tasks and reminders usable offline. Make cloud backup a separate opt-in. |
+| SQLite | Keep local tasks and reminders usable offline. Remember each member's backup choice on this installation. |
 
 Google Play can handle a subscription without a separate Bubble login. Decide how to link purchases, guest tasks and credits to an account without duplicating benefits or losing data. A lapsed subscription should preserve existing tasks and scheduled reminders. See [Play Billing integration](https://developer.android.com/google/play/billing/integrate).
 

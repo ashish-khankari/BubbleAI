@@ -5,15 +5,16 @@ import {useApp} from "../context/AppContext";
 import {COLORS as c} from "../constants/theme";
 import {issueCode,usernameRecoveryEnabled} from "../services/cloud";
 import {accountCopy} from "../i18n/onboarding";
+import {planFeatures} from "../domain/plans";
 
 export function BackupControls(){
-  const {user,cloud,sync}=useAuth();
-  const {uiLocale,t,isOffline}=useApp();
+  const {user,tier,cloud,sync}=useAuth();
+  const {uiLocale,t,isOffline,tasks}=useApp();
   const tr=accountCopy(uiLocale);
   const [issuing,setIssuing]=useState(false);
   const [code,setCode]=useState("");
   const uid=user?.uid;
-  if (!uid || user.anonymous) return null;
+  if (!uid || !planFeatures[tier].automaticBackup) return null;
   const busy=cloud.status==="busy";
   const labels:Record<string,Parameters<typeof tr>[0]>={
     busy:"saving",size:"size",removed:"removed",failed:"backupFailed",changed:"waiting",
@@ -22,6 +23,7 @@ export function BackupControls(){
     response:"backupResponse",localData:"backupLocalData",remoteData:"backupRemoteData",
     receipt:"backupReceipt",locked:"backupLocked",conflict:"backupConflict",
     reminders:"backupReminders",verified:"backupVerified",
+    recovered:"tasksRecovered",present:"alreadyHere",noCopy:"noCopy",emptyCopy:"emptyCopy",
   };
   const label=isOffline?"offline":labels[cloud.status]??(cloud.enabled?"enabled":"disabled");
   const enable=()=>Alert.alert(tr("backup"),tr("backupConsent"),[
@@ -44,10 +46,16 @@ export function BackupControls(){
   ]);
   return <View style={s.panel}>
     <Text style={s.title}>{tr("backup")}</Text>
-    <Text accessibilityLiveRegion="polite" style={s.sub}>{tr(label)}</Text>
+    <Text accessibilityLiveRegion="polite" style={s.sub}>{tr(label)}{label==="tasksRecovered" && ` · ${cloud.recovered}`}</Text>
+    {cloud.enabled && ["tasksRecovered","alreadyHere","emptyCopy"].includes(label) && <Text style={s.sub}>{tr("enabled")}</Text>}
+    {!cloud.enabled && label!=="disabled" && !busy && <Text style={s.sub}>{tr("disabled")}</Text>}
+    <Text style={s.sub}>{tr("onDevice")} · {tasks.length}</Text>
     {!!cloud.time && <Text style={s.sub}>{tr("lastBackup")} · {new Date(cloud.time).toLocaleString()}</Text>}
     <Pressable disabled={busy} accessibilityRole="button" style={s.button} onPress={cloud.enabled?()=>void sync("now"):enable}>
       <Text style={s.link}>{tr(cloud.enabled?"syncNow":"enableBackup")}</Text>
+    </Pressable>
+    <Pressable disabled={busy || isOffline} accessibilityRole="button" style={s.touch} onPress={()=>void sync("restore")}>
+      <Text style={s.link}>{tr("restoreMissing")}</Text>
     </Pressable>
     {(cloud.enabled || cloud.time) && <View style={s.actions}>
       {cloud.enabled && <Pressable disabled={busy} accessibilityRole="button" style={s.touch} onPress={()=>void sync("pause")}>

@@ -188,6 +188,7 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
           <Text accessibilityRole="header" style={[s.title,uiLocale==="en"&&{letterSpacing:-.9},small&&{fontSize:26}]}>{tr(title)}</Text>
           {member && <Text selectable style={s.description}>{user.username || user.email}</Text>}
           {!form && !member && <Text style={s.description}>{tr(onboarding?"later":"local")}</Text>}
+          {form && mode!=="reset" && <Text style={s.note}>{tr("autoNotice")}</Text>}
           {member && user.username && <Text style={s.note}>{tr(usernameRecoveryEnabled?"saveCode":"noRecovery")}</Text>}
           {member && user.email && !pending && <Text style={s.success}>{user.google?"Google":tr("verified")}</Text>}
           {form && useUsername && <Text style={s.description}>{tr(recovering?"useCode":creatingUsername?(usernameRecoveryEnabled?"saveCode":"noRecovery"):"usernameLogin")}</Text>}
@@ -209,7 +210,6 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
                 if (ok(await perform(auth=>auth.verify()))) setNotice(tr("sent"));
               })}/>
             </>}
-            <Text style={s.description}>{tr("local")}</Text>
             <BackupControls key={user.uid}/>
             {onboarding && <Action title={tr("done")} press={()=>void run(()=>enter(false))}/>}
             <Action title={tr("logout")} kind="link" press={()=>Alert.alert(tr("logout"),tr("logoutNote"),[

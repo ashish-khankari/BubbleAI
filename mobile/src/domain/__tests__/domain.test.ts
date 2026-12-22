@@ -3,6 +3,8 @@ import { voiceSaveDelay } from "../voiceSave";
 import {decodeBackup,encodeBackup,mergeBackups,snapshot} from "../backup";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {tierFor,planFeatures,tiers} from "../plans";
+import {planCopy} from "../../i18n/plans";
 import {
   getDefaultRevivalDue,
   groupTasksIntoSections,
@@ -891,5 +893,26 @@ test("Smart alert predictions respect task priority, category and explicit choic
   assert.equal(resolvedMode("smart","low","health"),"gentle");
   for (const mode of ["silent","voice","gentle","standard","important"] as const) {
     assert.equal(resolvedMode(mode,"high","health"),mode);
+  }
+});
+
+test("Plan selection requires a signed-in account and binds Premium to its owner",()=>{
+  const member={uid:"one",email:null,anonymous:false,google:false,verified:false};
+  assert.equal(tierFor(null),"guest");
+  assert.equal(tierFor({...member,uid:undefined}),"guest");
+  assert.equal(tierFor({...member,anonymous:true},"one"),"guest");
+  assert.equal(tierFor(member),"free");
+  assert.equal(tierFor({...member,google:true},"two"),"free");
+  assert.equal(tierFor(member,"one"),"premium");
+  assert.equal(tierFor(member,null),"free");
+});
+
+test("The plan comparison matches automatic backup and the planned Premium sync feature",()=>{
+  assert.deepEqual(tiers.map(t=>planFeatures[t].automaticBackup),[false,true,true]);
+  assert.deepEqual(tiers.map(t=>planFeatures[t].plannedLiveSync),[false,false,true]);
+  for(const locale of ["en","hi","mr"] as const){
+    const rows=planCopy(locale).table;
+    assert.deepEqual(rows[4].slice(1),["—","✓","✓"]);
+    assert.deepEqual(rows[5].slice(1),["—","—","✓"]);
   }
 });

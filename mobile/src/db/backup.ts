@@ -4,6 +4,7 @@ import {listAllTasks,loadSettings,restoreTaskSnapshot} from "./taskRepository";
 import {snapshot,mergeBackups,decodeBackup,encodeBackup,type Backup} from "../domain/backup";
 import {currentOwner,deleteRemote,readRemote,writeRemote} from "../services/cloud";
 import type {Task} from "../types";
+import {planFeatures,type Tier} from "../domain/plans";
 
 interface State {enabled:number; snapshot:string|null; synced_at:string|null}
 export async function backupState(uid:string) {
@@ -24,6 +25,7 @@ export async function switchOwner(uid:string, deleted=false) {
     if (previous===uid) return;
     if (previous) {
       if (deleted) {
+        await tx.runAsync("DELETE FROM settings WHERE key=?","emptyByDelete:"+previous);
         await tx.runAsync("DELETE FROM backup_state WHERE uid=?",previous);
         await tx.runAsync("DELETE FROM parked_tasks WHERE uid=?",previous);
       } else {
@@ -34,13 +36,13 @@ export async function switchOwner(uid:string, deleted=false) {
         await tx.runAsync("DELETE FROM tasks");
       }
     }
+    await tx.runAsync("INSERT OR REPLACE INTO settings(key,value) VALUES ('taskOwner',?)",uid);
     if (uid) {
       for (const row of await tx.getAllAsync<{task:string}>("SELECT task FROM parked_tasks WHERE uid=?",uid)) {
         await restoreTaskSnapshot(JSON.parse(row.task) as Task,tx);
       }
       await tx.runAsync("DELETE FROM parked_tasks WHERE uid=?",uid);
     }
-    await tx.runAsync("INSERT OR REPLACE INTO settings(key,value) VALUES ('taskOwner',?)",uid);
   });
   return true;
 }
@@ -62,6 +64,57 @@ function checkedCopy(text:string,source:"localData"|"remoteData") {
 // and only shorten the timestamp used for display on this phone.
 function displayTime(time:string) {
   return time.replace(/(\.\d{3})\d+Z$/,"$1Z");
+}
+
+// Create the per-account default once, even offline. Reopening the app,
+// changing plans or reconnecting must never undo an explicit pause/removal.
+export async function openBackup(uid:string,tier:Tier,offline:boolean) {
+  if(!planFeatures[tier].automaticBackup) return;
+  const db=await getDatabase();
+  if(!uid || currentOwner()!==uid || await owner(db)!==uid) throw new Error("session");
+  await db.runAsync("INSERT OR IGNORE INTO backup_state(uid,enabled) VALUES (?,1)",uid);
+  const state=await backupState(uid);
+  if(offline || !state?.enabled || state.snapshot) return;
+  // The provider starts its upload checks after recovery finishes.
+  return restoreMissing(uid,true);
+}
+
+// Manual recovery can also run while paused. It never turns uploads back on.
+export async function restoreMissing(uid:string, firstSignIn=false) {
+  const db=await getDatabase();
+  if(!uid || currentOwner()!==uid || await owner(db)!==uid) throw new Error("session");
+  const state=await backupState(uid);
+  if(firstSignIn && (!state?.enabled || state.snapshot)) return;
+  const remote=await readRemote(uid);
+  if(!remote) return null;
+  const saved=checkedCopy(remote.text,"remoteData");
+  let added=0;
+  await db.withExclusiveTransactionAsync(async tx=>{
+    if(currentOwner()!==uid || await owner(tx)!==uid) throw new Error("session");
+    const local=new Set((await listAllTasks(tx)).map(task=>task.id));
+    for(const task of saved.tasks) {
+      if(local.has(task.id)) continue;
+      await restoreTaskSnapshot({...task,needsReview:false,rawTranscript:null,notificationId:null},tx);
+      added++;
+    }
+    // Only a fresh install inherits preferences. Never reset an existing
+    // phone's settings or replace its merge baseline during manual recovery.
+    if(firstSignIn) {
+      for(const [key,value] of Object.entries(saved.preferences)) {
+        if(value!==undefined) await tx.runAsync("INSERT OR IGNORE INTO settings VALUES (?,?)",key,String(value));
+      }
+      await recordBackup(tx,uid,remote.text,remote.time);
+    }
+    if(currentOwner()!==uid) throw new Error("session");
+  });
+  await verifyTasks(db,uid,saved);
+  return {added,total:saved.tasks.length};
+}
+
+async function verifyTasks(db:SQLiteDatabase,uid:string,copy:Backup) {
+  if(currentOwner()!==uid || await owner(db)!==uid) throw new Error("session");
+  const ids=new Set((await db.getAllAsync<{id:string}>("SELECT id FROM tasks")).map(row=>row.id));
+  if(copy.tasks.some(task=>!ids.has(task.id))) throw new Error("changed");
 }
 
 async function recordBackup(db:SQLiteDatabase,uid:string,text:string,time:string) {
@@ -95,8 +148,9 @@ async function runBackup(uid:string, action:BackupAction) {
   if(action==="remove" || action==="pause") {
     if(action==="remove") {
       await deleteRemote(uid);
-      await db.runAsync("DELETE FROM backup_state WHERE uid=?",uid);
-    } else await db.runAsync("UPDATE backup_state SET enabled=0 WHERE uid=?",uid);
+      await db.runAsync("INSERT OR REPLACE INTO backup_state(uid,enabled) VALUES (?,0)",uid);
+    } else await db.runAsync(
+      "INSERT INTO backup_state(uid,enabled) VALUES (?,0) ON CONFLICT(uid) DO UPDATE SET enabled=0",uid);
     return false;
   }
   if(action==="enable") await db.runAsync(
@@ -117,8 +171,11 @@ async function runBackup(uid:string, action:BackupAction) {
   // An interrupted acknowledgement can leave no local timestamp even though
   // the cloud already has this exact snapshot. No task merge is needed then.
   let merged=here;
-  if(remote && remote.text!==localText && remote.text!==state.snapshot) {
-    const base=state.snapshot?checkedCopy(state.snapshot,"localData"):undefined;
+  const unexpectedEmpty=remote && !rows.length && state.snapshot &&
+    checkedCopy(state.snapshot,"localData").tasks.length>0 &&
+    !await db.getFirstAsync("SELECT 1 FROM settings WHERE key=?","emptyByDelete:"+uid);
+  if(remote && remote.text!==localText && (unexpectedEmpty || remote.text!==state.snapshot)) {
+    const base=state.snapshot && !unexpectedEmpty?checkedCopy(state.snapshot,"localData"):undefined;
     merged=mergeBackups(base,here,checkedCopy(remote.text,"remoteData"));
   }
   const text=merged===here?localText:encodeBackup(merged);
@@ -133,6 +190,7 @@ async function runBackup(uid:string, action:BackupAction) {
       if(error instanceof Error && /session|SQLITE_BUSY|database is locked/i.test(error.message)) throw error;
       throw new Error("receipt");
     }
+    if(action==="now" || action==="enable") await verifyTasks(db,uid,merged);
     return false;
   }
   // Don't overwrite edits made by the app or the overlay while the request was in flight.
@@ -158,5 +216,6 @@ async function runBackup(uid:string, action:BackupAction) {
     }
     await recordBackup(tx,uid,text,time);
   });
+  await verifyTasks(db,uid,merged);
   return true;
 }
