@@ -1,6 +1,8 @@
+import {paperStyles} from "./usePaper";
+import {Illustration} from "./LivingSky";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { COLORS as c } from "../constants/theme";
+
 import { useApp } from "../context/AppContext";
 import { AppIcon } from "./AppIcon";
 import { VoicePalette } from "./VoiceStudio";
@@ -18,12 +20,14 @@ const samples = {
 };
 
 export function EmptyState({ bubbleRunning, onEnableBubble, onTryExample }: Props) {
+  const [c, s] = useStyles();
   const { t, uiLocale, settings } = useApp();
   const locale = settings.language === "hi-IN" ? "hi" : settings.language === "mr-IN" ? "mr" : uiLocale;
   return (
     <View>
       <View style={s.scene}>
-        <Text style={s.title}>{t.emptyTitle}</Text>
+        <Illustration scene="chai" size={142}/>
+        <Text style={s.title}>{uiLocale==="en"?<>A quiet <Text style={{fontFamily:"GelasioItalic",color:c.accentText}}>day.</Text></>:t.emptyTitle}</Text>
         <Text style={s.body}>{bubbleRunning ? t.emptyBodyRunning : t.emptyBodyStopped}</Text>
         {!bubbleRunning && (
           <Pressable onPress={onEnableBubble} accessibilityRole="button"
@@ -47,16 +51,15 @@ export function EmptyState({ bubbleRunning, onEnableBubble, onTryExample }: Prop
   );
 }
 
-const s = StyleSheet.create({
-  scene:{backgroundColor:c.surfaceTinted, borderRadius:30, overflow:"hidden", minHeight:138, justifyContent:"center",
-    padding:22, marginBottom:14, borderWidth:1, borderColor:c.specular},
-  title:{color:c.textPrimary,fontWeight:"700",letterSpacing:-0.9,fontSize:29,lineHeight:35},
-  body:{marginTop:10,color:c.textPrimary,lineHeight:21,fontSize:14},
-  enable:{flexDirection:"row",alignSelf:"flex-start",gap:8,alignItems:"center",backgroundColor:c.textPrimary,
+const useStyles = paperStyles(c => StyleSheet.create({
+  scene:{alignItems:"center",paddingHorizontal:16,marginBottom:20},
+  title:{color:c.textPrimary,fontFamily:"Gelasio",fontSize:29},
+  body:{textAlign:"center",marginTop:10,color:c.textPrimary,lineHeight:21,fontFamily: "Manrope", fontSize:14},
+  enable:{flexDirection:"row",alignSelf:"center",gap:8,alignItems:"center",backgroundColor:c.textPrimary,
     marginTop:20,minHeight:48,borderRadius:26,paddingHorizontal:16},
-  action:{color:c.onAccent,fontWeight:"700",fontSize:14,flexShrink:1},
-  label:{fontWeight:"700",fontSize:18,color:c.textPrimary,marginBottom:12,marginTop:10},
+  action:{color:c.onAccent,fontFamily: "ManropeBold",fontSize:14,flexShrink:1},
+  label:{fontFamily: "ManropeBold",fontSize:12,textTransform:"uppercase",letterSpacing:1,color:c.textPrimary,marginBottom:12,marginTop:10},
   sample:{flexDirection:"row",alignItems:"center",gap:14,padding:17,backgroundColor:c.surface,marginBottom:8,borderRadius:19},
-  quote:{color:c.textPrimary,fontSize:15,lineHeight:22,flex:1},
+  quote:{color:c.textPrimary,fontFamily: "Manrope", fontSize:15,lineHeight:22,flex:1},
   dot:{width:8,height:8,borderRadius:4},
-});
+}));

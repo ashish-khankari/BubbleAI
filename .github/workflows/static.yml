@@ -33,6 +33,7 @@ jobs:
       - name: Prepare Pages content
         run: |
           mkdir -p _site
+          cp index.html _site/index.html
           cp terms-conditions.html _site/terms-conditions.html
           cp privacy-policy.html _site/privacy-policy.html
 

@@ -1,7 +1,11 @@
+import {paperStyles} from "../src/components/usePaper";
 import { ReminderSettings } from "../src/components/ReminderSettings";
 import { voiceCopy } from "../src/services/speechRecognition";
 import { SkySettings } from "../src/components/SkySettings";
-import React, { useState } from "react";
+import React, {useState} from "react";
+import {useFocusEffect} from "@react-navigation/native";
+import {BackHandler} from "react-native";
+import {Ionicons} from "@expo/vector-icons";
 import {
   Alert,
   Linking,
@@ -24,7 +28,6 @@ import { useAuth } from "../src/context/AuthContext";
 import { accountCopy } from "../src/i18n/onboarding";
 import type { LanguageMode, UiLanguage } from "../src/types";
 import {
-  COLORS,
   MIN_TOUCH_TARGET,
   OVERLAY_PLAY_REVIEW_EXPLANATION,
   RADII,
@@ -41,6 +44,7 @@ const VOICE_LANGUAGES: Array<{ code: LanguageMode; label: string; sub: string }>
 const LEAD_OPTIONS = [0, 10, 15, 30, 60] as const;
 
 export default function SettingsScreen() {
+  const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
     settings,
@@ -136,13 +140,28 @@ export default function SettingsScreen() {
     );
   };
 
+  const sections = [
+    {title:{en:"Live sky",hi:"आसमान",mr:"आकाश"}[uiLocale],icon:"sunny-outline"},
+    {title:{en:"Languages",hi:"भाषाएँ",mr:"भाषा"}[uiLocale],icon:"language-outline"},
+    {title:t.secFloatingMic,icon:"mic-outline"},
+    {title:t.secReminders,icon:"notifications-outline"},
+    {title:t.secDiagnostics,icon:"pulse-outline"},
+  ] as const;
+  const [page,setPage]=useState<number|null>(null);
+  useFocusEffect(React.useCallback(()=>{
+    if(page===null) return;
+    const sub=BackHandler.addEventListener("hardwareBackPress",()=>{setPage(null);return true;});
+    return ()=>sub.remove();
+  },[page]));
   return (
     <SafeAreaView style={styles.safe} edges={["left","right","bottom"]}>
-      <SkyHeader title={t.settingsTitle} back={() => router.back()}/>
-      <ScrollView
+      <SkyHeader title={page===null?t.settingsTitle:sections[page].title}
+        back={() => page===null?router.back():setPage(null)}/>
+      <ScrollView key={page??"main"}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {page===null && <>
         <Pressable accessibilityRole="button" onPress={()=>router.push("/account")}
           style={({pressed})=>[styles.group,styles.row,{marginBottom:14,opacity:pressed ? .75 : 1}]}>
           <View style={styles.avatar}>
@@ -162,8 +181,15 @@ export default function SettingsScreen() {
           <Text style={styles.rowSub}>Bubble Premium</Text>
           <AppIcon name="chevron-forward" size={19} color={COLORS.accent}/>
         </Pressable>
-        <SkySettings/>
-        {/* Floating Mic */}
+        {sections.map(({title,icon},i)=><Pressable key={i} onPress={()=>setPage(i)}
+          accessibilityRole="button" style={({pressed})=>[styles.row,{borderBottomWidth:1,borderColor:COLORS.border,opacity:pressed ? .6 : 1}]}>
+          <View style={styles.avatar}><Ionicons name={icon} size={20} color={COLORS.textPrimary}/></View>
+          <Text style={[styles.rowTitle,{flex:1}]}>{title}</Text>
+          <AppIcon name="chevron-forward" size={18} color={COLORS.textSecondary}/>
+        </Pressable>)}
+        </>}
+        {page===0 && <SkySettings/>}
+        {page===2 && <>
         <Text style={styles.sectionLabel}>{t.secFloatingMic}</Text>
         <View style={styles.group}>
           <View style={styles.row}>
@@ -266,8 +292,8 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        {/* Reminders & Near-Task Alerts */}
-        <Text style={styles.sectionLabel}>{t.secReminders}</Text>
+        </>}
+        {page===3 && <>
         <ReminderSettings />
         <View style={styles.group}>
           <View style={styles.leadBlock}>
@@ -357,7 +383,8 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        {/* App Display Language */}
+        </>}
+        {page===1 && <>
         <Text style={styles.sectionLabel}>{t.secAppLanguage}</Text>
         <View style={styles.group}>
           {uiLanguageOptions.map((opt, idx) => {
@@ -437,8 +464,8 @@ export default function SettingsScreen() {
           })}
         </View>
 
-        {/* Diagnostics */}
-        <Text style={styles.sectionLabel}>{t.secDiagnostics}</Text>
+        </>}
+        {page===4 && <>
         <View style={styles.group}>
           <MetricRow
             label="Parser"
@@ -479,7 +506,8 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        {/* Disclosure & Legal */}
+        </>}
+        {page===null && <>
         <Text style={styles.sectionLabel}>{t.secOverlayAbout}</Text>
         <Text style={styles.footnote}>{OVERLAY_PLAY_REVIEW_EXPLANATION}</Text>
 
@@ -526,12 +554,14 @@ export default function SettingsScreen() {
         <Pressable onPress={handleDeleteAllData} style={styles.dangerRow}>
           <Text style={styles.dangerText}>{account("clear")}</Text>
         </Pressable>
+        </>}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 function MetricRow({ label, value }: { label: string; value: string }) {
+  const [COLORS, styles] = useStyles();
   return (
     <View style={styles.metricRow}>
       <Text style={styles.metricLabel}>{label}</Text>
@@ -540,9 +570,9 @@ function MetricRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   avatar:{width:42,height:42,borderRadius:21,backgroundColor:COLORS.accentSoft,alignItems:"center",justifyContent:"center"},
-  initial:{fontSize:20,fontWeight:"700",color:COLORS.accent},
+  initial:{fontSize:20,fontFamily: "ManropeBold",color:COLORS.accent},
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -554,7 +584,7 @@ const styles = StyleSheet.create({
   sectionLabel: {
     color: COLORS.textSecondary,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     letterSpacing: 0.7,
     textTransform: "uppercase",
     marginTop: SPACING.lg,
@@ -585,18 +615,18 @@ const styles = StyleSheet.create({
   rowTitle: {
     color: COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   rowSub: {
     color: COLORS.textSecondary,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     lineHeight: 18,
     marginTop: 2,
   },
   rowMeta: {
     color: COLORS.textMuted,
     fontSize: 13,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   leadBlock: {
     paddingHorizontal: SPACING.lg,
@@ -621,11 +651,11 @@ const styles = StyleSheet.create({
   leadChipText: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   leadChipTextSelected: {
     color: COLORS.onAccent,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   metricRow: {
     flexDirection: "row",
@@ -636,23 +666,23 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     color: COLORS.textSecondary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
   },
   metricValue: {
     color: COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
     fontVariant: ["tabular-nums"],
   },
   actionRowText: {
     flex: 1,
     color: COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   footnote: {
     color: COLORS.textMuted,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     lineHeight: 19,
   },
   dangerRow: {
@@ -666,6 +696,6 @@ const styles = StyleSheet.create({
   dangerText: {
     color: COLORS.danger,
     fontSize: 15,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
-});
+}));

@@ -1,36 +1,26 @@
-// Twilight surfaces and high-contrast controls shared across the app.
+// Printed paper, navy ink and vermilion. Keep status colours readable on paper.
 export const COLORS = {
-  bg: "#18152F",
-  bgSubtle: "#201D38",
-  surface: "#272340",
-  surfaceElevated: "#35304F",
-  surfaceHigh: "#48405F",
-  surfaceTinted: "#302845",
-  border: "rgba(255,233,211,0.10)",
-  borderStrong: "rgba(255,233,211,0.21)",
-  specular: "rgba(255,233,211,0.16)",
-  textPrimary: "#FFF8EF",
-  textSecondary: "#D4CBDE",
-  textMuted: "#ABA3C1",
-  accent: "#FFEDC3",
-  accentPressed: "#FFCD93",
-  accentSoft: "rgba(255,198,139,0.17)",
-  accentContainer: "#48344A",
-  accentText: "#FFD198",
-  onAccent: "#18152F",
-  onAccentMuted: "rgba(24,19,49,0.76)",
-  danger: "#FF899D",
-  dangerSoft: "rgba(255,128,150,0.15)",
-  warning: "#FFC18D",
-  warningSoft: "rgba(255,177,120,0.14)",
-  warningContainer: "#322330",
-  success: "#74E6CC",
-  successSoft: "rgba(107,232,204,0.14)",
-  successContainer: "#112F33",
-  info: "#90CEFF",
-  infoSoft: "rgba(128,190,255,0.16)",
-  infoContainer: "#192B46",
-} as const;
+  bg:"#FDFAF1", bgSubtle:"#FAF4E7", surface:"#FFFDF8",
+  surfaceElevated:"#F6ECD9", surfaceHigh:"#E9DECA", surfaceTinted:"#FCF2DF",
+  border:"#16254226", borderStrong:"#16254244", specular:"#16254224",
+  textPrimary:"#15233E", textSecondary:"#40485B", textMuted:"#596073",
+  accent:"#15233E", accentPressed:"#263955", accentSoft:"#F7ECD9",
+  accentContainer:"#F7ECD9", accentText:"#B13815", onAccent:"#FFFAEE", onAccentMuted:"#F7EBD3",
+  danger:"#B2291C", dangerSoft:"#FFE4D7", warning:"#975319", warningSoft:"#FFEDD2",
+  warningContainer:"#F8E4CC", success:"#167267", successSoft:"#DCF1E8",
+  successContainer:"#E1F3EC", info:"#205F84", infoSoft:"#E4F0F5", infoContainer:"#E0F0F4",
+};
+
+export const NIGHT: typeof COLORS = {
+  bg:"#101D35", bgSubtle:"#15233E", surface:"#1B2C48", surfaceElevated:"#253953",
+  surfaceHigh:"#364D66", surfaceTinted:"#203450", border:"#FFF2D729", borderStrong:"#FFF2D74D",
+  specular:"#FFF2D737", textPrimary:"#FFF3D8", textSecondary:"#E0E6F1", textMuted:"#C2CCDF",
+  accent:"#FFF3D8", accentPressed:"#FFE3AD", accentSoft:"#243854", accentContainer:"#243854",
+  accentText:"#FFB17C", onAccent:"#14223D", onAccentMuted:"#343D50", danger:"#FF9B86",
+  dangerSoft:"#462939", warning:"#FFBD85", warningSoft:"#3E3140", warningContainer:"#422E38",
+  success:"#85DFCA", successSoft:"#183C43", successContainer:"#173840",
+  info:"#91CEEB", infoSoft:"#1D394D", infoContainer:"#1D344E",
+};
 
 export const SPACING = {
   xs: 4,

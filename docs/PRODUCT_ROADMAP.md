@@ -1,13 +1,12 @@
 # Bubble AI · Feature roadmap and freemium plan
 
-**Planning snapshot · 20 December 2026**  
-**Scope** · Android, starting from the 0.2.1 tester codebase (build 5)
+**Scope** · Android tester build and proposed subscription experiments. The app calls the paid tier **Premium**. Earlier estimates below use **Pro** for the same tier.
 
 Launch the current experience free. Let people capture a task in the language they speak before asking them to create an account. Keep reliable reminders, multilingual accuracy and corrections available to everyone. Give people reasons to upgrade through higher usage, planning, personalization and automation.
 
 | Decision | Position |
 |---|---|
-| Billing | **Chosen.** Monthly Pro subscription through Google Play Billing directly. No Dodo Payments, Stripe or RevenueCat. |
+| Billing | **Chosen.** Direct Google Play Billing for Premium. Purchases and subscription quotas are disabled in the tester build. |
 | India | **Recommended for testing.** ₹99/month. The original ₹79/month remains a possible introductory price. |
 | Other countries | **Target.** US$4/month, with local prices reviewed in Play Console. |
 | Free voice quota | **Proposed.** 30 commands/month. Five per month was considered too restrictive. |
@@ -36,49 +35,67 @@ All allowances below are **per month** unless marked otherwise. These are produc
 |---|---|---|---|
 | Manual tasks, lists and local reminders | Unlimited | Unlimited | Unlimited |
 | Floating bubble, in-app mic and multilingual AI quality | Same quality | Same quality | Same quality |
-| Corrections and multiple tasks per command | Included | Included | Included |
+| Voice corrections | Included | Included | Included |
+| Multiple tasks per command | Try during introduction | Limited trial | Up to five per command |
+| Follow-ups on open commitments and personal memory | — | Limited trial | Included with user approval |
 | Voice commands | 10 introductory, once | 30 | 200 |
-| Typed AI requests | To decide | 2 | 30 |
+| Typed AI requests | — | 2 | 30 |
 | Screenshot to task | — | 2 | 20 |
 | AI task breakdowns | — | — | 10 |
 | Morning briefing and evening reflection | — | — | Daily |
 | Live sky | Included | Included | Included |
-| Home screen widgets | To decide | Basic | Advanced |
+| Home screen widgets | — | Basic | Advanced |
 | Completion celebrations | Basic | Basic | Personalized |
 | Automatic backup and restore | Local only | On by default | On by default |
 | Live cross-device sync | — | — | Planned |
-| Smart rescheduling, memory, habits and location reminders | — | — | Planned |
+| Basic repeat schedules | Included | Included | Included |
+| Smart rescheduling, advanced repeats, habits and location reminders | — | — | Planned |
 | Shared-message import, spoken responses and reminder escalation | — | — | Planned |
 | Weather animations and custom landscapes | — | — | Planned |
 
 **Quota policy to test.** Count a successful voice capture once even if it creates several tasks. Let people edit fields, see existing tasks and receive scheduled reminders after they reach the AI limit. Decide how to treat corrections, failed requests and repeat attempts before publishing plan terms. Track the actual API spend even for calls that do not consume a customer credit.
 
+The tester build already supports batch capture across plans. Test whether a Free trial of batch capture helps conversion or hurts repeat use before restricting it. Trial counts remain open. Keep standard alerts and existing progressive reminders available to everyone.
+
 An earlier idea offered 20 extra welcome commands. Choose either that offer or the guest allowance for the first experiment. Avoid stacking both by default. The earlier 10 free and 100 Pro commands **per day** were dropped because heavy use could exceed subscription revenue.
 
 ## 3. Feature backlog and suggested release order
 
-The sequence below is a proposal. Release numbers and dates remain open.
+### First Premium experiment
+
+Start with Indian small-business owners and professionals who make commitments on calls and WhatsApp. Test one complete workflow in Marathi, Hindi, English and mixed speech.
+
+1. **Capture.** After a call, say “Send Ravi the invoice at 4 today and follow up on the payment Friday at 10.” Check that both microphones create two tasks with the right dates.
+2. **Follow through.** If the Friday task is still open, ask “Did Ravi pay?” Offer **Paid**, **Remind me later** and **Stop follow-ups**. Let the user choose a follow-up schedule and quiet hours. Stop on completion or opt-out. Existing progressive alerts only cover the minutes around a due time.
+3. **Recall.** Let the user ask “What’s still pending with Ravi?” Show the matching tasks and ask for clarification if two people share a name. Ask before remembering preferences such as preferred call hours. Give the user controls to inspect, edit and forget them.
+
+### Suggested release order
+
+First verify voice accuracy, multi-task capture and reminder delivery on real devices. Test the illustrated interface for readability. Pilot follow-ups and screenshot capture before charging. Add Google Play Billing once testers return to use those features. Expand into memory and daily planning after the pilot.
 
 | Phase | Priority | Feature | User experience |
 |---|---|---|---|
 | 1 · Free launch | Essential | Reliability | Capture a task from either mic, correct it in the same language and receive the reminder on time. |
-| 2 · Accounts | Essential for paid plans | Guest access and optional Google sign-in | Start immediately, then link an account without losing local tasks. View remaining AI usage. |
+| 2 · Pilot | Essential for paid plans | Account and backup checks | Verify guest task migration and automatic restore after reinstall. Add remaining AI usage to the account view. |
+| 2 · Pilot | High | Follow-ups on unfinished work | Track an unpaid invoice or promised callback over several days with a clear way to stop. |
+| 2 · Pilot | High | Screenshot to task | Share a bill, ticket, chat screenshot or appointment. Review extracted tasks, dates and alerts before saving. |
 | 3 · Pro launch | High | Google Play subscriptions | See local pricing and renewal terms, subscribe, restore access and manage or cancel through Play. |
 | 3 · Pro launch | High | Home screen widgets | See today’s tasks and launch voice capture. Advanced widgets could add filters and quick actions. |
-| 3 · Pro launch | High | Screenshot to task | Share a bill, ticket, chat screenshot or appointment. Review extracted tasks, dates and alerts. |
 | 3 · Pro launch | High | WhatsApp and shared-message import | Share selected text through Android’s share menu. Bubble only receives what the user chooses to share. |
-| 3 · Pro launch | High | AI morning briefing | Get a short summary in the preferred language with priorities, overdue items and upcoming deadlines. |
-| 4 · Daily planning | High | Smart rescheduling | Suggest new slots for missed tasks and wait for approval before changing deadlines. |
+| 4 · Daily planning | High | Conversational memory | Ask about past and open commitments. Inspect, edit or forget explicitly saved preferences. |
+| 4 · Daily planning | High | Morning briefing | Read or listen to a short summary of priorities, overdue work and upcoming deadlines in the preferred language. |
+| 4 · Daily planning | High | Smart rescheduling | Suggest free times around existing tasks and approved working hours. Wait for approval before moving a deadline. |
+| 4 · Daily planning | High | Advanced repeats | Support “every second Tuesday” and “the last working day of each month.” Preview the next dates before saving. |
 | 4 · Daily planning | High | Evening reflection | Summarize completed tasks and let the user choose what to carry forward. |
 | 4 · Daily planning | High | AI task breakdown | Turn a large goal into an editable list of smaller steps. |
-| 4 · Daily planning | High | Backup and sync | Recover tasks on a new phone, reconcile offline edits and avoid duplicate reminders. |
-| 5 · Personalization | Later | Contextual memory | Remember explicitly approved preferences. Let the user inspect, edit and forget them. |
+| 4 · Daily planning | High | Live cross-device sync | Extend automatic backup with ongoing updates across devices, reconcile offline edits and avoid duplicate reminders. |
+| 5 · Personalization | Later | Opt-in family reminders | Invite someone to accept a specific reminder. Let either person stop sharing. Keep other tasks private. Plan eligibility remains open. |
 | 5 · Personalization | Later | Habit intelligence | Spot repeating activities and suggest a routine for approval. |
 | 5 · Personalization | Later | Location-based reminders | Trigger an alert on arrival at a chosen place. Request location access separately from the live sky. |
 | 5 · Personalization | Later | Intelligent reminder escalation | Offer additional nudges for important unfinished work with quiet hours and a stop control. |
 | 5 · Personalization | Later | Multilingual voice responses | Read back confirmations and briefings in the chosen language, with an option to stay silent. |
-| 6 · Visual polish | Delight | Weather and landscapes | Extend the existing sky with rain, fog, clouds, seasonal scenery and selectable mountain, beach or city views. |
-| 6 · Visual polish | Delight | Personalized completion celebrations | Adapt feedback to progress and preferences, including reduced-motion and silent options. |
+| 6 · Visual polish | Delight | Weather and landscapes | Try illustrated scenes with morning chai, monsoon rain and city lights. Match greetings to the time of day. |
+| 6 · Visual polish | Delight | Personalized completion celebrations | Try a paper plane taking flight when the last task is done. Offer reduced-motion and silent options. |
 
 ## 4. Pricing and launch experiments
 
@@ -87,10 +104,16 @@ The sequence below is a proposal. Release numbers and dates remain open.
 | Free | ₹0 | US$0 | Keep core capture and reminders accessible. |
 | Pro monthly | ₹99 | US$4 | Recommended standard prices to test. |
 | Early adopter | ₹79/month for three months | Undecided | Optional Indian offer. Show the ₹99 renewal price upfront. |
-| Pro annual | ₹899 | US$35 | Later option, about 24% and 27% below twelve monthly payments respectively. |
+| Premium annual | ₹799 | US$35 | Proposed annual test. Compare ₹799 with the earlier ₹899 option after measuring monthly retention and costs. |
 | Free trial | 7 days | 7 days | Optional. Test separately from introductory discounts. |
 
 Compare paid conversion, retention after the first full-price renewal, refund rates and contribution per active user. Review regional prices and local taxes in [Play Console](https://support.google.com/googleplay/android-developer/answer/140504?hl=en) before publishing. The international target is a USD reference price. Local checkout prices may differ.
+
+### From 50 to 500 paying customers
+
+Recruit the first **50 paying customers** with short demos in Marathi, Hindi and English showing a real invoice or callback workflow. Track how many use follow-ups again in week two, complete an open commitment and renew at full price. Ask customers who cancel what they stopped using.
+
+The next milestone is **500 active subscribers**. At ₹99/month each, that would mean **₹49,500 gross per month** or **₹5,94,000 over 12 months** if all 500 stay on the monthly plan. This excludes discounts, refunds, taxes, Play fees, AI usage and other expenses. At an illustrative 5% paid share, reaching 500 subscribers would require 10,000 active users including the paying members. Measure the actual paid share and cost of serving Free users before scaling.
 
 ## 5. Monthly economics
 

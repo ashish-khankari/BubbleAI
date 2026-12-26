@@ -64,18 +64,18 @@ class BubbleOverlayService : Service() {
 
 
     // Shared dark surfaces and warm cream controls from src/constants/theme.ts
-    private val COLOR_SURFACE = Color.parseColor("#272340")
-    private val COLOR_ELEVATED = Color.parseColor("#35304F")
-    private val COLOR_BORDER = Color.parseColor("#403955")
-    private val COLOR_BORDER_STRONG = Color.parseColor("#5A516D")
-    private val COLOR_TEXT_PRIMARY = Color.parseColor("#FFF8EF")
-    private val COLOR_TEXT_SECONDARY = Color.parseColor("#D4CBDE")
-    private val COLOR_TEXT_MUTED = Color.parseColor("#ABA3C1")
-    private val COLOR_ACCENT = Color.parseColor("#FFEDC3")
-    private val COLOR_ON_ACCENT = Color.parseColor("#18152F")
-    private val COLOR_DANGER = Color.parseColor("#FF899D")
-    private val COLOR_SUCCESS = Color.parseColor("#74E6CC")
-    private val COLOR_WARNING = Color.parseColor("#FFC18D")
+    private val COLOR_SURFACE = Color.parseColor("#FDFAF1")
+    private val COLOR_ELEVATED = Color.parseColor("#F6ECD9")
+    private val COLOR_BORDER = Color.parseColor("#D4CAB7")
+    private val COLOR_BORDER_STRONG = Color.parseColor("#15233E")
+    private val COLOR_TEXT_PRIMARY = Color.parseColor("#15233E")
+    private val COLOR_TEXT_SECONDARY = Color.parseColor("#41495B")
+    private val COLOR_TEXT_MUTED = Color.parseColor("#596073")
+    private val COLOR_ACCENT = Color.parseColor("#15233E")
+    private val COLOR_ON_ACCENT = Color.parseColor("#FFFAEE")
+    private val COLOR_DANGER = Color.parseColor("#B63618")
+    private val COLOR_SUCCESS = Color.parseColor("#167267")
+    private val COLOR_WARNING = Color.parseColor("#A54019")
   }
 
   private lateinit var windowManager: WindowManager
@@ -505,37 +505,22 @@ class BubbleOverlayService : Service() {
       strokeJoin = Paint.Join.ROUND
       color = COLOR_TEXT_PRIMARY
     }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.FILL
-      color = COLOR_ACCENT
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff993015.toInt() }
+    init {
+      bgPaint.color = 0xffe64d1e.toInt()
+      micPaint.color = COLOR_SURFACE
+      rimPaint.color = COLOR_SURFACE
     }
-    // Keep the shaders tied to view size. Dragging the overlay allocates no paint objects.
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-      super.onSizeChanged(w, h, oldw, oldh)
-      if (w == 0 || h == 0) return
-      bgPaint.shader = android.graphics.RadialGradient(
-        w * 0.36f, h * 0.28f, w * 0.75f,
-        intArrayOf(0xFFFFF6D4.toInt(), 0xFFFFEDC3.toInt(), 0xFFFFCE8C.toInt(), 0xFFFF995F.toInt()),
-        floatArrayOf(0f, 0.30f, 0.68f, 1f), android.graphics.Shader.TileMode.CLAMP
-      )
-      rimPaint.shader = android.graphics.SweepGradient(w/2f, h/2f,
-        intArrayOf(0xFFFFEDC3.toInt(), 0xFFFFB372.toInt(), 0xFFDF734C.toInt(),
-          Color.WHITE, 0xFFFFD4A0.toInt(), 0xFFFFEDC3.toInt()), null)
-      dotPaint.color = COLOR_SUCCESS
-      micPaint.color = COLOR_ON_ACCENT
-      micPaint.clearShadowLayer()
-    }
-
     private val capsuleRect = RectF()
     private val arcRect = RectF()
 
     override fun onDraw(canvas: Canvas) {
       super.onDraw(canvas)
       val cx = width / 2f
-      val cy = height / 2f
-      val radius = min(width, height) / 2f - dpF(2f)
+      val cy = height / 2f - dpF(1.5f)
+      val radius = min(width, height) / 2f - dpF(3f)
 
-      // Glass shell and iridescent rim
+      canvas.drawCircle(cx, cy + dpF(3f), radius, base)
       canvas.drawCircle(cx, cy, radius, bgPaint)
       canvas.drawCircle(cx, cy, radius, rimPaint)
 
@@ -557,8 +542,6 @@ class BubbleOverlayService : Service() {
       canvas.drawLine(cx, stemTop, cx, stemBottom, micPaint)
       canvas.drawLine(cx - dpF(3.5f), stemBottom, cx + dpF(3.5f), stemBottom, micPaint)
 
-      // Mint accent
-      canvas.drawCircle(cx + dpF(11f), cy - dpF(11f), dpF(3.2f), dotPaint)
     }
   }
 
@@ -729,6 +712,10 @@ class BubbleOverlayService : Service() {
     speechController.startListening(BubbleOverlayState.getLanguage(this))
   }
 
+  private val heading by lazy { Typeface.createFromAsset(assets, "fonts/Gelasio.ttf") }
+  private val labelFace by lazy { Typeface.createFromAsset(assets, "fonts/ManropeBold.ttf") }
+  private val handwriting by lazy { Typeface.createFromAsset(assets, "fonts/Caveat.ttf") }
+
   private fun createCardShell(): LinearLayout {
     return LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -736,10 +723,29 @@ class BubbleOverlayService : Service() {
       elevation = dp(16).toFloat()
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(16).toFloat()
+        cornerRadius = dp(25).toFloat()
         setColor(COLOR_SURFACE)
-        setStroke(dp(1), COLOR_BORDER)
+        setStroke(dp(1), COLOR_TEXT_PRIMARY)
       }
+      val branding = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+      branding.addView(TextView(context).apply {
+        text = "Bubble AI"
+        typeface = labelFace
+        textSize = 18f
+        letterSpacing = -.04f
+        setTextColor(COLOR_TEXT_PRIMARY)
+        setCompoundDrawablesWithIntrinsicBounds(R.drawable.bubble_imprint, 0, 0, 0)
+        compoundDrawablePadding = dp(6)
+      }, LinearLayout.LayoutParams(0, -2, 1f))
+      branding.addView(TextView(context).apply {
+        text = "×"
+        textSize = 24f
+        gravity = Gravity.CENTER
+        contentDescription = tr("close")
+        setTextColor(COLOR_TEXT_PRIMARY)
+        setOnClickListener { collapseCardToBubble() }
+      }, LinearLayout.LayoutParams(dp(44), dp(44)))
+      addView(branding)
     }
   }
 
@@ -758,13 +764,15 @@ class BubbleOverlayService : Service() {
         WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
       PixelFormat.TRANSLUCENT
     ).apply {
-      gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-      y = dp(68)
+      gravity = Gravity.CENTER
     }
 
     try {
       view.addOnAttachStateChangeListener(attachmentListener)
       windowManager.addView(view, params)
+      view.alpha = 0f
+      view.translationY = dpF(12f)
+      view.animate().alpha(1f).translationY(0f).setDuration(180L).start()
       cardView = view
       cardParams = params
     } catch (_: Exception) {
@@ -837,7 +845,7 @@ class BubbleOverlayService : Service() {
     return FrameLayout(this).apply {
       contentDescription = tr("open_app")
       background = GradientDrawable().apply {
-        cornerRadius = dp(9).toFloat()
+        cornerRadius = dp(20).toFloat()
         setColor(COLOR_ELEVATED)
         setStroke(dp(1), COLOR_BORDER)
       }
@@ -951,18 +959,19 @@ class BubbleOverlayService : Service() {
 
     val eqContainer = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      setPadding(0, 0, dp(10), 0)
+      gravity = Gravity.CENTER
+      minimumHeight = dp(64)
     }
-    val bars = (0 until 4).map { idx ->
+    val bars = (0 until 33).map { idx ->
       View(this).apply {
         background = GradientDrawable().apply {
           cornerRadius = dp(2).toFloat()
           setColor(COLOR_ACCENT)
         }
-        val lp = LinearLayout.LayoutParams(dp(3), dp(8 + idx * 3)).apply {
-          marginEnd = dp(3)
+        val lp = LinearLayout.LayoutParams(dp(3), dp(32)).apply {
+          marginEnd = dp(4)
         }
+        scaleY = .18f + .1f * (idx % 4)
         eqContainer.addView(this, lp)
       }
     }
@@ -971,7 +980,7 @@ class BubbleOverlayService : Service() {
       text = tr("starting_mic")
       setTextColor(COLOR_TEXT_PRIMARY)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      typeface = labelFace
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
 
@@ -984,7 +993,6 @@ class BubbleOverlayService : Service() {
 
     val navBtn = buildOpenAppNavButton(null)
 
-    headerRow.addView(eqContainer)
     headerRow.addView(statusText)
     headerRow.addView(langLabel)
     headerRow.addView(navBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -992,15 +1000,17 @@ class BubbleOverlayService : Service() {
 
     val transcriptView = TextView(this).apply {
       text = tr("example_hint")
+      typeface = heading
       setTextColor(COLOR_TEXT_SECONDARY)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
       setLineSpacing(dpF(3f), 1f)
-      setPadding(0, dp(12), 0, dp(16))
+      setPadding(0, dp(8), 0, 0)
       minLines = 2
       maxLines = 4
       ellipsize = TextUtils.TruncateAt.END
     }
     card.addView(transcriptView)
+    card.addView(eqContainer)
 
     val btnRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -1027,12 +1037,10 @@ class BubbleOverlayService : Service() {
   private fun animateEqualizer(rmsdB: Float) {
     if (eqBars.isEmpty()) return
     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.15f, 1.0f)
-    val multipliers = listOf(0.6f, 1.0f, 0.85f, 0.55f)
     eqBars.forEachIndexed { i, bar ->
-      val targetHeight = dp((6 + (18 * normalized * multipliers[i])).toInt())
-      val lp = bar.layoutParams
-      lp.height = targetHeight
-      bar.layoutParams = lp
+      val taper = 1f - kotlin.math.abs(i - 16) / 20f
+      val amplitude = .45f + (i * 7 % 11) * .08f
+      bar.animate().scaleY(.12f + normalized * amplitude * taper).setDuration(80L).start()
     }
   }
 
@@ -1051,7 +1059,7 @@ class BubbleOverlayService : Service() {
       text = tr("adding_task")
       setTextColor(COLOR_TEXT_PRIMARY)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      typeface = labelFace
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     row.addView(spinner)
@@ -1080,15 +1088,18 @@ class BubbleOverlayService : Service() {
     }
     val header = TextView(this).apply {
       text = tr("couldnt_hear")
-      setTextColor(COLOR_WARNING)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      setTextColor(COLOR_TEXT_PRIMARY)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+      typeface = heading
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     headerRow.addView(header)
     headerRow.addView(buildOpenAppNavButton(null), LinearLayout.LayoutParams(dp(34), dp(34)))
     card.addView(headerRow)
 
+    card.addView(android.widget.ImageView(this).apply {
+      setImageResource(R.drawable.bubble_plane)
+    }, LinearLayout.LayoutParams(-1, dp(96)))
     val msg = TextView(this).apply {
       text = userMessage
       setTextColor(COLOR_TEXT_PRIMARY)
@@ -1194,9 +1205,9 @@ class BubbleOverlayService : Service() {
 
     val headerLabel = TextView(this).apply {
       text = modeLabel
-      setTextColor(modeColor)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      setTextColor(if (saved) COLOR_WARNING else modeColor)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, if (saved) 23f else 15f)
+      typeface = if (saved) handwriting else labelFace
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     topRow.addView(headerLabel)
@@ -1218,9 +1229,9 @@ class BubbleOverlayService : Service() {
     val headlineView = TextView(this).apply {
       text = headline
       setTextColor(COLOR_TEXT_PRIMARY)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-      setPadding(0, dp(6), 0, dp(2))
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+      typeface = heading
+      setPadding(0, dp(6), 0, dp(12))
     }
     card.addView(headlineView)
 
@@ -1347,10 +1358,10 @@ class BubbleOverlayService : Service() {
       ellipsize = TextUtils.TruncateAt.END
       setTextColor(fgColor)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-      setPadding(dp(12), dp(8), dp(12), dp(8))
+      typeface = labelFace
+      setPadding(dp(6), dp(5), dp(6), dp(5))
       background = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
+        cornerRadius = dp(25).toFloat()
         setColor(bgColor)
         if (!isPrimary && !isDanger) {
           setStroke(dp(1), COLOR_BORDER)

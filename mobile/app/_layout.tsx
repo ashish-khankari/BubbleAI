@@ -8,6 +8,7 @@ import { StatusBar } from "expo-status-bar";
 import { AppProvider, useApp } from "../src/context/AppContext";
 import { AuthProvider } from "../src/context/AuthContext";
 import { AnimatedSplash } from "../src/components/AnimatedSplash";
+import { SkyProvider } from "../src/components/SkyProvider";
 import { COLORS } from "../src/constants/theme";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -18,7 +19,7 @@ function AppShell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }} onLayout={() => SplashScreen.hide()}>
-      <StatusBar style="light" backgroundColor={COLORS.bg} />
+      <StatusBar style="dark" backgroundColor={COLORS.bg} />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -44,7 +45,9 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <AppProvider>
           <AuthProvider>
-            <AppShell />
+            <SkyProvider>
+              <AppShell />
+            </SkyProvider>
           </AuthProvider>
         </AppProvider>
       </SafeAreaProvider>

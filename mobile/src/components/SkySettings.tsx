@@ -1,7 +1,8 @@
+import {paperStyles} from "./usePaper";
 import React, {useState} from "react";
 import {PermissionsAndroid, Pressable, StyleSheet, Text, View} from "react-native";
 import * as Location from "expo-location";
-import {COLORS as c} from "../constants/theme";
+
 import {useApp} from "../context/AppContext";
 import {skyCities} from "../domain/sky";
 
@@ -15,6 +16,7 @@ const strings={
 };
 
 export function SkySettings(){
+  const [c, s] = useStyles();
   const {settings,updateSettings,uiLocale}=useApp();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
@@ -38,7 +40,7 @@ export function SkySettings(){
     finally{setBusy(false);}
   }
   return <View style={s.block}>
-    <Text style={s.title}>{title}</Text>
+    <Text style={s.title}>{uiLocale==="en"?"Follow the light":title}</Text>
     <Text style={s.description}>{description}</Text>
     <Pressable accessibilityRole="button" onPress={()=>choose()} disabled={busy}
       style={({pressed})=>[s.action,pressed&&{opacity:0.7}]}>
@@ -50,18 +52,18 @@ export function SkySettings(){
         <Pressable key={city} accessibilityRole="radio" accessibilityState={{checked:city===current}}
           disabled={busy} onPress={()=>choose(city)}
           style={[s.option,city===current&&{backgroundColor:c.accent}]}>
-          <Text style={{color:city===current?c.onAccent:c.textPrimary,fontWeight:"600"}}>{city||estimate}</Text>
+          <Text style={{color:city===current?c.onAccent:c.textPrimary,fontFamily: "ManropeSemi"}}>{city||estimate}</Text>
         </Pressable>)}
     </View>
   </View>;
 }
 
-const s=StyleSheet.create({
+const useStyles = paperStyles(c => StyleSheet.create({
   block:{backgroundColor:c.surface,padding:16,borderRadius:24,gap:12,marginBottom:14},
-  title:{fontSize:20,fontWeight:"700",color:c.textPrimary},
-  description:{fontSize:14,lineHeight:21,color:c.textSecondary},
+  title:{fontSize:25,fontFamily:"Caveat",color:c.accentText},
+  description:{fontFamily: "Manrope", fontSize:14,lineHeight:21,color:c.textSecondary},
   action:{borderRadius:20,backgroundColor:c.successContainer,padding:13,minHeight:48,justifyContent:"center"},
-  actionText:{color:c.success,fontSize:15,fontWeight:"600",textAlign:"center"},
+  actionText:{color:c.success,fontSize:15,fontFamily: "ManropeSemi",textAlign:"center"},
   wrap:{flexDirection:"row",flexWrap:"wrap",gap:6},
   option:{justifyContent:"center",paddingHorizontal:12,minHeight:44,borderRadius:18,backgroundColor:c.surfaceElevated},
-});
+}));

@@ -2,13 +2,27 @@
 
 **Bubble AI** places a draggable floating voice bubble over every Android app. Tap the bubble while reading WhatsApp, Chrome, or YouTube, speak naturally (English-India, Hindi, Marathi, or mixed), and AI turns your speech into a clean to-do or updates an existing task in under 3 seconds — without leaving the app you are in.
 
-> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Firebase handles guest, Google, username and email identities. SQLite holds tasks offline. Signed-in users can opt into Firestore backup. See [Firebase setup](docs/FIREBASE_SETUP.md) before distributing this build.
+> **Testing-only MVP (Android 10+ / API 29+).** Built for ~20 internal testers via APK or Google Play Internal Testing. Firebase handles guest, Google, username and email identities. SQLite holds tasks offline. Guest tasks stay on the phone. On a fresh install, signing in enables automatic Firestore backup and restore by default. See [Firebase setup](docs/FIREBASE_SETUP.md) before distributing this build.
 
 ---
 
 ## Product planning
 
-See the [Bubble AI feature roadmap and freemium plan](docs/PRODUCT_ROADMAP.md) for the release sequence, proposed Free and Pro benefits, pricing, AI costs and open decisions.
+**The first Premium feature to test is follow-up on unfinished work.** A shop owner finishes a call, taps the floating mic and says, “Remind me tomorrow at 10 to collect the payment from Ravi.” If the task is still open, Bubble could ask “Did Ravi pay?” and offer **Paid**, **Remind me later** or **Stop follow-ups**.
+
+**Already in the tester build** · Both microphones support English, Hindi, Marathi and mixed speech, corrections and up to five tasks in one command. Local reminders include repeat schedules and progressive alerts. The plan screen is a preview. Purchases and subscription quotas are disabled.
+
+| Proposed features | What users could do |
+|---|---|
+| Follow-ups and personal memory | Track an open commitment across days. Ask what is still pending with Ravi. Review, edit or forget saved preferences. |
+| Screenshot and message capture | Share a bill, ticket or selected WhatsApp message and check the extracted date and reminder before saving. |
+| Morning briefing and smart rescheduling | Read or hear the day's priorities in a preferred language. Choose a new time for missed work from suggested openings. |
+| Advanced repeats and family reminders | Schedule the last working day of each month or invite a family member to accept a shared reminder. |
+| Widgets, live sync and personalization | Act from the home screen, keep devices in sync and choose illustrated landscapes, weather effects and completion celebrations. |
+
+**Pricing experiment** · Test Premium at ₹99/month in India and US$4/month elsewhere. Start with 50 paying customers and track first renewals. At 500 subscribers paying ₹99 each, gross monthly billings would be ₹49,500 before fees, taxes and operating costs.
+
+See the [feature roadmap and freemium plan](docs/PRODUCT_ROADMAP.md) for Guest, Free and Premium allowances, the proposed release order, trial and annual pricing, and AI cost estimates.
 
 ## Project Structure
 
@@ -251,7 +265,7 @@ See [docs/MANUAL_TEST_CHECKLIST.md](./docs/MANUAL_TEST_CHECKLIST.md) for the ful
 
 Enable Anonymous, Google and Email/Password in Firebase. Register the SHA-1 fingerprints for the debug, EAS tester and Play app signing certificates. Download the refreshed Android client config. Its web OAuth client ID becomes `default_web_client_id` during Gradle resource processing. A native rebuild is required.
 
-The local Expo module `modules/bubble-auth` uses Android Credential Manager and Firebase Authentication. Its Java library isolates Firebase Auth 25 from Expo 52’s older Kotlin compiler. The SDK stores the session. Neither the app database nor the voice Worker receives passwords or Firebase tokens. Guest tasks join the signed-in account. Signing out hides that account’s tasks and pauses its alerts. Backup requires explicit consent on each phone. Settings → Compare plans is a preview. Purchases and subscription quotas are disabled.
+The local Expo module `modules/bubble-auth` uses Android Credential Manager and Firebase Authentication. Its Java library isolates Firebase Auth 25 from Expo 52’s older Kotlin compiler. The SDK stores the session. Neither the app database nor the voice Worker receives passwords or Firebase tokens. Guest tasks join the signed-in account. Signing out hides that account’s tasks and pauses its alerts. On a fresh install, sign-in checks for missing cloud tasks before uploading local changes. Bubble remembers a backup pause for that account on that phone. Settings → Compare plans is a preview. Purchases and subscription quotas are disabled.
 
 Username accounts use the same Firebase password provider. The app normalizes the name, then encodes it into a non-deliverable `u1-…@username.bubble.invalid` identifier. This format is reversible and must stay stable across app versions. The UI hides the internal address and skips email verification. Users can generate a one-time recovery code from Account and keep it outside the app. The recovery function must be deployed first. Use the Firebase UID for future entitlements, and never treat a username as a verified email.
 

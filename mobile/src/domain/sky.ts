@@ -68,7 +68,7 @@ export function skyAt(date: Date, location?: string) {
   const colors = a.map((c,i)=>mix(c,b[i],t));
   const night = sun.elevation < -3;
   return {sun, moon, colors, night, stars:clamp((-sun.elevation-2)/8),
-    ink:night ? "#FFF1CA" : "#201931"};
+    ink:night ? "#FFF3D8" : "#15233E"};
 }
 
 export type Sky = ReturnType<typeof skyAt>;

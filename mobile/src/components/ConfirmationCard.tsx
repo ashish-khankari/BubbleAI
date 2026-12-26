@@ -1,9 +1,10 @@
+import {paperStyles} from "./usePaper";
 import React, { useEffect, useRef } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { PendingConfirmation, AlertMode } from "../types";
 import {ModePicker,modeLabels} from "./ReminderSettings";
 import {resolvedMode} from "../domain/alerts";
-import { COLORS, MIN_TOUCH_TARGET, RADII, SPACING } from "../constants/theme";
+import { MIN_TOUCH_TARGET, RADII, SPACING } from "../constants/theme";
 import { formatDueLabel } from "../domain/dateParser";
 import { dueDay, taskTitleKey } from "../domain/voiceSave";
 import { CATEGORY_META, categoryLabel, recurrenceLabel } from "../domain/recurrence";
@@ -27,6 +28,7 @@ export function ConfirmationCard({
   onCancel,
   onSelectCandidate,
 }: Props) {
+  const [COLORS, styles] = useStyles();
   const { t, uiLocale, tasks, settings } = useApp();
   const [picking, setPicking] = React.useState<number | null>(null);
   const [modes, setModes] = React.useState<Record<number,AlertMode|null>>({});
@@ -160,7 +162,7 @@ export function ConfirmationCard({
                   {taskItem.due && <>
                     <Pressable accessibilityRole="button" style={{minHeight:42,justifyContent:"center"}}
                       onPress={()=>{paused.current=true;setPicking(picking===idx?null:idx);}}>
-                      <Text style={{color:COLORS.accentText,fontWeight:"700"}}>
+                      <Text style={{color:COLORS.accentText,fontFamily: "ManropeBold"}}>
                         {{en:"Alert",hi:"अलर्ट",mr:"सूचना"}[uiLocale]} · {modeLabels[uiLocale][resolvedMode(
                           (idx in modes ? modes[idx] : duplicate?.alertMode) ?? settings.alertMode ?? "smart",
                           taskItem.priority,taskItem.category)]}  ▾
@@ -182,7 +184,7 @@ export function ConfirmationCard({
                           <Text
                             style={[
                               styles.previewPillText,
-                              { color: catMeta.color },
+                              { color: COLORS.textPrimary },
                             ]}
                           >
                             {categoryLabel(taskItem.category,uiLocale)}
@@ -267,9 +269,9 @@ export function ConfirmationCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   card: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.surface,
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.specular,
@@ -290,7 +292,7 @@ const styles = StyleSheet.create({
   kicker: {
     color: COLORS.accentText,
     fontSize: 12,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
     marginBottom: 6,
   },
   section: {
@@ -312,7 +314,7 @@ const styles = StyleSheet.create({
   },
   previewPillText: {
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   previewRepeatPill: {
     paddingHorizontal: 9,
@@ -323,24 +325,24 @@ const styles = StyleSheet.create({
   previewRepeatText: {
     color: COLORS.textSecondary,
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   headline: {
     color: COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: "700",
-    lineHeight: 23,
+    fontSize: 22,
+    fontFamily:"Gelasio",
+    lineHeight: 28,
     letterSpacing: -0.2,
   },
   subtitle: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: "500",
+    fontFamily: "Manrope",
     marginTop: 3,
   },
   transcriptText: {
     color: COLORS.textSecondary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
   },
   candidateBtn: {
     minHeight: MIN_TOUCH_TARGET,
@@ -354,11 +356,11 @@ const styles = StyleSheet.create({
   candidateTitle: {
     color: COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   candidateSub: {
     color: COLORS.textMuted,
-    fontSize: 12,
+    fontFamily: "Manrope", fontSize: 12,
     marginTop: 2,
   },
   actions: {
@@ -377,7 +379,7 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     color: COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   primaryBtn: {
     flex: 1,
@@ -393,9 +395,9 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: COLORS.onAccent,
     fontSize: 14,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   dangerBtnText: {
-    color: "#FFFFFF",
+    color: COLORS.onAccent,
   },
-});
+}));

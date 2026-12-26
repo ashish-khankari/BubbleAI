@@ -1,7 +1,8 @@
+import {paperStyles} from "./usePaper";
 import React, { useEffect, useState } from "react";
 import { Alert, AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { BubbleOverlay } from "bubble-overlay";
-import { COLORS as C } from "../constants/theme";
+
 import { useApp } from "../context/AppContext";
 import { resolvedMode } from "../domain/alerts";
 import type { AlertMode, AppSettings, TaskCategory, TaskPriority } from "../types";
@@ -16,6 +17,7 @@ type Locale = keyof typeof modeLabels;
 const trFor = (language:Locale) => (en:string,hi:string,mr:string) => ({ en, hi, mr })[language];
 
 function Chip({title, selected, press}: {title:string; selected:boolean; press:()=>void}) {
+  const [C, s] = useStyles();
   return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={press}
     style={({pressed})=>[s.chip, selected && s.chosen, pressed && {opacity:0.7}]}>
     <Text style={[s.chipText, selected && {color:C.onAccent}]}>{title}</Text>
@@ -26,6 +28,7 @@ export function ModePicker({value, onSelect, inherit, priority, category}: {
   value:AlertMode|null; onSelect:(mode:AlertMode|null)=>void; inherit?:boolean;
   priority?:TaskPriority; category?:TaskCategory;
 }) {
+  const [C, s] = useStyles();
   const {uiLocale,settings}=useApp();
   const tr = trFor(uiLocale);
   const l = modeLabels[uiLocale];
@@ -54,6 +57,7 @@ export function ModePicker({value, onSelect, inherit, priority, category}: {
 }
 
 export function ReminderSettings() {
+  const [C, s] = useStyles();
   const {uiLocale, settings, updateSettings, permissions, exactAlarmsAllowed} = useApp();
   const tr = trFor(uiLocale);
   const [report, setReport] = useState<Awaited<ReturnType<typeof BubbleOverlay.alertDiagnostics>>>(null);
@@ -132,17 +136,17 @@ export function ReminderSettings() {
   </View>;
 }
 
-const s=StyleSheet.create({
+const useStyles = paperStyles(C => StyleSheet.create({
   panel:{backgroundColor:C.surface,borderRadius:24,padding:16,gap:18,marginBottom:14,borderWidth:1,borderColor:C.border},
   block:{gap:10,marginVertical:6},
-  title:{fontWeight:"700",fontSize:15,color:C.textPrimary},
+  title:{fontFamily:"ManropeBold",fontSize:15,color:C.textPrimary},
   chips:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  chip:{borderRadius:22,paddingHorizontal:14,minHeight:44,justifyContent:"center",backgroundColor:C.surfaceElevated},
+  chip:{borderWidth:1,borderColor:C.borderStrong,borderRadius:22,paddingHorizontal:14,minHeight:44,justifyContent:"center",backgroundColor:C.bg},
   chosen:{backgroundColor:C.accent},
-  chipText:{fontWeight:"600",color:C.textSecondary,fontSize:14},
-  hint:{fontSize:13,lineHeight:19,color:C.textSecondary},
+  chipText:{fontFamily: "ManropeSemi",color:C.textSecondary,fontSize:14},
+  hint:{fontFamily: "Manrope", fontSize:13,lineHeight:19,color:C.textSecondary},
   row:{flexDirection:"row",alignItems:"center",gap:10},
   play:{minHeight:44,alignItems:"center",justifyContent:"center",backgroundColor:C.accentSoft,borderRadius:15},
-  link:{fontWeight:"700",color:C.accentText,fontSize:14},
+  link:{fontFamily: "ManropeBold",color:C.accentText,fontSize:14},
   diagnostics:{gap:10,padding:14,borderRadius:18,backgroundColor:C.bgSubtle},
-});
+}));

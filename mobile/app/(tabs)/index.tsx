@@ -1,6 +1,7 @@
+import {paperStyles} from "../../src/components/usePaper";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Pressable,
+  Modal, Pressable,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -16,7 +17,7 @@ import { useApp } from "../../src/context/AppContext";
 import { SkyHeader, SkyAction } from "../../src/components/SkyHeader";
 import { dailyDeck } from "../../src/domain/dailyDeck";
 import { VoicePalette } from "../../src/components/VoiceStudio";
-import { COLORS, RADII, SPACING } from "../../src/constants/theme";
+import { RADII, SPACING } from "../../src/constants/theme";
 import {
   getWallClockParts,
 } from "../../src/domain/dateParser";
@@ -45,6 +46,7 @@ function dayKey(year: number, month: number, day: number): string {
 }
 
 export default function TaskListScreen() {
+  const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
     ready,
@@ -381,32 +383,7 @@ export default function TaskListScreen() {
             )}
 
             <View style={styles.filterRow}>
-              <Pressable
-                onPress={() => {
-                  setSearchQuery("");
-                  setShowWeek(false);
-                  setSearchOpen(!searchOpen);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={t.searchPlaceholder}
-                style={[
-                  styles.searchToggleChip,
-                  searchOpen && styles.filterChipActive,
-                ]}
-              >
-                <AppIcon
-                  name={searchOpen ? "close" : "search-outline"}
-                  size={15}
-                  color={searchOpen ? COLORS.onAccent : COLORS.textSecondary}
-                />
-              </Pressable>
 
-              <Pressable accessibilityLabel={t.tabSchedule} accessibilityRole="button"
-                accessibilityState={{expanded:showWeek}}
-                onPress={() => {setShowWeek(!showWeek);setSearchOpen(false);setSearchQuery("");}}
-                style={[styles.searchToggleChip,showWeek && styles.filterChipActive]}>
-                <AppIcon name="calendar-outline" size={17} color={showWeek ? COLORS.onAccent : COLORS.textSecondary}/>
-              </Pressable>
               {selectedDayKey && (
                 <Pressable
                   onPress={() => setSelectedDayKey(null)}
@@ -418,7 +395,7 @@ export default function TaskListScreen() {
                 </Pressable>
               )}
 
-              {filterChips.filter((chip,i)=>expanded || i<3 || chip.key===filter).map((chip) => {
+              {filterChips.filter((chip,i)=>i<4 || chip.key===filter).map((chip) => {
                 const active = filter === chip.key;
                 return (
                   <Pressable
@@ -441,13 +418,7 @@ export default function TaskListScreen() {
                   </Pressable>
                 );
               })}
-              <Pressable accessibilityRole="button" accessibilityState={{expanded}}
-                accessibilityLabel={{en:"More filters",hi:"और फ़िल्टर",mr:"आणखी फिल्टर"}[uiLocale]}
-                style={styles.searchToggleChip} onPress={()=>setExpanded(!expanded)}>
-                <View style={{transform:[{rotate:expanded?"-90deg":"90deg"}]}}>
-                  <AppIcon name="chevron-forward" color={COLORS.accent} size={17}/>
-                </View>
-              </Pressable>
+
             </View>
           </>
         )}
@@ -457,14 +428,18 @@ export default function TaskListScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["left","right"]}>
-      <SkyHeader title={t.tasksTitle} caption={dateLine + (isOffline ? " · " + t.offline : "")} celebration={burst}
+      <SkyHeader title={{en:"My tasks",hi:"मेरे काम",mr:"माझी कामे"}[uiLocale]} caption={dateLine + (isOffline ? " · " + t.offline : "")} celebration={burst}
         detail={<Pressable accessibilityRole="switch" accessibilityState={{checked:bubbleRunning}}
           style={styles.floatToggle} onPress={() => setBubbleEnabled(!bubbleRunning)}>
           <View style={[styles.dot, {backgroundColor:bubbleRunning ? COLORS.success : COLORS.textMuted}]} />
-          <Text style={styles.floatToggleText} numberOfLines={1}>{bubbleRunning ? t.floatOn : t.floatOff}</Text>
+          <Text style={styles.floatToggleText} numberOfLines={1}>{uiLocale==="en"?(bubbleRunning?"Floating mic on":"Floating mic off"):(bubbleRunning?t.floatOn:t.floatOff)}</Text>
         </Pressable>}
+        corner={<SkyAction name="settings-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>}
         actions={<>
-          <SkyAction name="options-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>
+          {tasks.length>0 && <>
+            <SkyAction name={searchOpen?"close":"search-outline"} label={t.searchPlaceholder} onPress={()=>{setSearchQuery("");setShowWeek(false);setSearchOpen(!searchOpen);}}/>
+            <SkyAction name="options-outline" label={{en:"Filter tasks",hi:"फ़िल्टर",mr:"फिल्टर"}[uiLocale]} onPress={()=>setExpanded(true)}/>
+          </>}
           <SkyAction primary name="add" label={t.newTaskTitle} onPress={() => setCreatingTask(true)}/>
         </>}/>
 
@@ -552,7 +527,32 @@ export default function TaskListScreen() {
         />
       )}
 
-      {/* Local Quick-Create Modal */}
+      <Modal transparent visible={expanded} animationType="slide" onRequestClose={()=>setExpanded(false)}>
+        <View style={{flex:1,justifyContent:"flex-end",backgroundColor:"#101D3599"}}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t.cancel} onPress={()=>setExpanded(false)}/>
+          <View style={{backgroundColor:COLORS.bg,borderTopLeftRadius:30,borderTopRightRadius:30,padding:22,maxHeight:"82%"}}>
+            <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+              <Text style={{fontFamily:"Gelasio",fontSize:26,color:COLORS.textPrimary}}>{{en:"Filter tasks",hi:"काम फ़िल्टर करें",mr:"कामे फिल्टर करा"}[uiLocale]}</Text>
+              <SkyAction name="close" label={t.cancel} onPress={()=>setExpanded(false)}/>
+            </View>
+            <ScrollView>
+              {filterChips.map(chip=><Pressable key={chip.key} accessibilityRole="radio" accessibilityState={{checked:filter===chip.key}}
+                onPress={()=>{setFilter(chip.key);setExpanded(false);}} style={styles.choice}>
+                <Text style={{fontFamily:"ManropeSemi",color:COLORS.textPrimary}}>{chip.label}</Text>
+                <View style={{height:19,width:19,borderRadius:12,borderWidth:1,borderColor:COLORS.borderStrong,
+                  backgroundColor:filter===chip.key?COLORS.success:COLORS.bg}}>
+                  {filter===chip.key && <AppIcon name="checkmark" size={16} color={COLORS.bg}/>}
+                </View>
+              </Pressable>)}
+              <Pressable style={styles.choice} accessibilityRole="switch" accessibilityState={{checked:showWeek}}
+                onPress={()=>{setShowWeek(!showWeek);setSelectedDayKey(null);setSearchOpen(false);setSearchQuery("");setExpanded(false);}}>
+                <Text style={{color:COLORS.textPrimary}}>{t.tabSchedule}</Text>
+                <AppIcon name="calendar-outline" color={showWeek?COLORS.success:COLORS.textPrimary} size={22}/>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <TaskEditorModal
         task={null}
         creating={creatingTask}
@@ -568,7 +568,7 @@ export default function TaskListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   loadingWrap: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -578,11 +578,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
   },
   floatToggle: {
-    flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:13,
+    flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:0,
     backgroundColor:COLORS.bg,borderRadius:22,minHeight:40,maxWidth:"100%",
   },
   dot:{width:8,height:8,borderRadius:4},
-  floatToggleText:{color:COLORS.textPrimary,fontWeight:"600",fontSize:13,flexShrink:1},
+  floatToggleText:{color:COLORS.textPrimary,fontFamily: "ManropeSemi",fontSize:13,flexShrink:1},
   listHeaderWrap: {
     paddingTop: 10,
     paddingBottom: SPACING.xs,
@@ -612,12 +612,12 @@ const styles = StyleSheet.create({
   dayWeekday: {
     color: COLORS.textMuted,
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   dayNum: {
     color: COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   dayTextOnAccent: {
     color: COLORS.onAccent,
@@ -646,7 +646,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: COLORS.warning,
     fontSize: 13,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   batteryAllowPill: {
     paddingHorizontal: 12,
@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
   batteryPromptAction: {
     color: COLORS.warning,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   rejectBanner: {
     flexDirection: "row",
@@ -672,7 +672,7 @@ const styles = StyleSheet.create({
   rejectText: {
     flex: 1,
     color: COLORS.textPrimary,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     lineHeight: 18,
   },
   rejectDismiss: {
@@ -694,7 +694,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: COLORS.textPrimary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
     paddingVertical: 0,
   },
   clearSearchBtn: {
@@ -703,14 +703,7 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection:"row", flexWrap:"wrap", gap:7, alignItems:"center", marginBottom:6,
   },
-  searchToggleChip: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.surface,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  choice:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",minHeight:55,borderBottomWidth:1,borderColor:COLORS.border},
   dayClearChip: {
     paddingHorizontal: 12,
     height: 36,
@@ -721,11 +714,10 @@ const styles = StyleSheet.create({
   dayClearText: {
     color: COLORS.accentText,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   filterChip: {
-    paddingHorizontal: 13,
-    minHeight: 40,
+    paddingHorizontal:12,minHeight:37,borderWidth:1,borderColor:COLORS.border,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surface,
     justifyContent: "center",
@@ -736,11 +728,11 @@ const styles = StyleSheet.create({
   filterChipText: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   filterChipTextActive: {
     color: COLORS.onAccent,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   listContent: {
     paddingHorizontal: SPACING.xl,
@@ -757,7 +749,7 @@ const styles = StyleSheet.create({
   },
   noMatchText: {
     color: COLORS.textMuted,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
   },
   sectionHeader: {
     flexDirection: "row",
@@ -767,13 +759,13 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.sm,
   },
   sectionTitle: {
-    color:COLORS.textPrimary, fontSize:18,fontWeight:"700",letterSpacing:-0.35,
+    color:COLORS.textPrimary,fontSize:23,fontFamily:"Gelasio",letterSpacing:-.5,
   },
   sectionTitleStale: {
     color: COLORS.warning,
   },
   sectionCountPill: {
-    paddingHorizontal: 8,
+    marginLeft:"auto",paddingHorizontal:6,
     paddingVertical: 2,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surface,
@@ -781,6 +773,6 @@ const styles = StyleSheet.create({
   sectionCount: {
     color: COLORS.accentText,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
-});
+}));

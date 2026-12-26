@@ -24,7 +24,7 @@ export function VoiceSky({cancel,finish,ready,text,level,start}:{
     return ()=>clearInterval(id);
   },[start]);
   const ink={color:sky.ink};
-  const lang="Gemini · EN · हिन्दी · मराठी";
+  const lang="English · हिन्दी · मराठी";
   return <Modal visible animationType={reduced?"none":"fade"} statusBarTranslucent onRequestClose={cancel}>
     <SkyFrame sky={sky} level={level}
       action={<SkyButton icon="cancel" ink={sky.ink} label={t.cancel} press={cancel}/>}
@@ -54,8 +54,8 @@ export function VoiceSky({cancel,finish,ready,text,level,start}:{
   </Modal>;
 }
 const s=StyleSheet.create({
-  label:{fontSize:15,fontWeight:"600"},line:{flexDirection:"row",alignItems:"center",gap:10},
-  speech:{fontWeight:"700",marginTop:18},
+  label:{fontSize:15,fontFamily: "ManropeSemi"},line:{flexDirection:"row",alignItems:"center",gap:10},
+  speech:{fontFamily:"Gelasio",letterSpacing:-.7,marginTop:18},
   bar:{flex:1,height:"100%",borderRadius:4},
   dot:{width:11,height:11,borderRadius:6},
 });

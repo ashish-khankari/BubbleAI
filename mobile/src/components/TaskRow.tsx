@@ -1,5 +1,7 @@
+import {DeleteSheet} from "./DeleteSheet";
+import {paperStyles} from "./usePaper";
 import React, { useRef } from "react";
-import { Alert, Pressable, StyleSheet, Text, Vibration, View } from "react-native";
+import { Pressable, StyleSheet, Text, Vibration, View } from "react-native";
 import { Swipeable } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -9,9 +11,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { AppIcon } from "./AppIcon";
 import type { TaskWithComputed } from "../types";
-import { COLORS, RADII, SPACING } from "../constants/theme";
+import { RADII, SPACING } from "../constants/theme";
 import { formatCountdownLabel, formatDueLabel } from "../domain/dateParser";
-import { CATEGORY_META, categoryLabel, recurrenceLabel } from "../domain/recurrence";
+import { categoryLabel, recurrenceLabel } from "../domain/recurrence";
 import { useApp } from "../context/AppContext";
 
 interface Props {
@@ -31,6 +33,7 @@ export function TaskRow({
   onPressEdit,
   onConfirmDelete,
 }: Props) {
+  const [COLORS, styles] = useStyles();
   const { uiLocale, t, clockTick, snoozeTask } = useApp();
   const swipeRef = useRef<Swipeable>(null);
   const checkScale = useSharedValue(1);
@@ -81,16 +84,10 @@ export function TaskRow({
     onToggleComplete(task);
   };
 
-  const promptDelete = () => {
+  const [deleting,setDeleting]=React.useState(false);
+  const promptDelete=()=>{
     swipeRef.current?.close();
-    Alert.alert(t.deleteConfirmTitle, `"${task.title}"`, [
-      { text: t.cancel, style: "cancel" },
-      {
-        text: t.delete,
-        style: "destructive",
-        onPress: () => onConfirmDelete(task),
-      },
-    ]);
+    setDeleting(true);
   };
 
   const renderRightActions = () => (
@@ -117,11 +114,13 @@ export function TaskRow({
     subTags.push(dueLabel);
   }
 
-  const showCategoryPill = !isCompleted && task.category !== "personal";
-  const showRecurrencePill = !isCompleted && task.recurrence !== "none";
-  const categoryMeta = CATEGORY_META[task.category] ?? CATEGORY_META.personal;
+  const showCategoryPill = task.category !== "personal";
+  const showRecurrencePill = task.recurrence !== "none";
 
   return (
+    <>
+    {deleting && <DeleteSheet title={task.title} cancel={()=>setDeleting(false)}
+      confirm={()=>{setDeleting(false);onConfirmDelete(task);}}/>}
     <Swipeable
       ref={swipeRef}
       renderLeftActions={isCompleted ? undefined : () => (
@@ -130,7 +129,7 @@ export function TaskRow({
             swipeRef.current?.close();
             snoozeTask(task.id,15).catch(() => {});
           }}>
-          <Text style={{color:COLORS.onAccent,fontWeight:"700"}}>{t.snooze15m}</Text>
+          <Text style={{color:COLORS.onAccent,fontFamily: "ManropeBold"}}>{t.snooze15m}</Text>
         </Pressable>
       )}
       overshootLeft={false}
@@ -196,17 +195,9 @@ export function TaskRow({
             {(showCategoryPill || showRecurrencePill) && (
               <View style={styles.pillRow}>
                 {showCategoryPill && (
-                  <View
-                    style={[
-                      styles.metaPill,
-                      { backgroundColor: categoryMeta.tint },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.metaPillText,
-                        { color: categoryMeta.color },
-                      ]}
+                  <View style={styles.metaPill}>
+                    <View style={{width:6,height:6,borderRadius:3,backgroundColor:({work:"#327AA1",calls:"#289981",errands:"#D85A27",health:"#9963A7",bills:"#D69537",personal:"#7F869B"})[task.category]}}/>
+                    <Text style={[styles.metaPillText,{color:COLORS.textSecondary}]}
                       numberOfLines={1}
                     >
                       {categoryLabel(task.category,uiLocale)}
@@ -236,7 +227,7 @@ export function TaskRow({
             )}
           </View>
 
-          {badgeText && !isCompleted && (
+          {badgeText && (
             <View
               style={[
                 styles.timeBadge,
@@ -264,10 +255,11 @@ export function TaskRow({
         </Pressable>
       </View>
     </Swipeable>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   card: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderStrong,
@@ -280,7 +272,7 @@ const styles = StyleSheet.create({
   cardStale: {borderBottomColor: COLORS.warningSoft},
   cardCompleted: {opacity: 0.8},
   checkboxHit: {
-    width: 46,
+    width: 36,marginLeft:-2,
     paddingRight: 10,
     minHeight: 62,
     alignItems: "center",
@@ -290,7 +282,7 @@ const styles = StyleSheet.create({
     width: 23,
     height: 23,
     borderRadius: 12,
-    borderWidth: 2,
+    borderWidth:1,
     borderColor: COLORS.textMuted,
     backgroundColor: COLORS.bgSubtle,
     alignItems: "center",
@@ -335,19 +327,19 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: "600",
+    fontSize:16,
+    fontFamily: "ManropeSemi",
     lineHeight: 23,
     letterSpacing: -0.15,
   },
   titleCompleted: {
     color: COLORS.textSecondary,
     textDecorationLine: "line-through",
-    fontWeight: "400",
+    fontFamily: "Manrope",
   },
   subMeta: {
     color: COLORS.textSecondary,
-    fontSize: 12,
+    fontFamily: "Manrope", fontSize: 12,
   },
   pillRow: {
     flexDirection: "row",
@@ -356,33 +348,24 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 2,
   },
-  metaPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADII.pill,
-  },
+  metaPill:{flexDirection:"row",gap:6,alignItems:"center"},
   metaPillText: {
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
     letterSpacing: 0.1,
   },
-  repeatPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceElevated,
-  },
+  repeatPill:{flexShrink:1},
   repeatPillText: {
     color: COLORS.textSecondary,
     fontSize: 11,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   notes: {
     color: COLORS.textMuted,
-    fontSize: 12,
+    fontFamily: "Manrope", fontSize: 12,
   },
   timeBadge: {
-    paddingHorizontal: 7,
+    paddingHorizontal:3,
     paddingVertical: 5,
     borderRadius: RADII.pill,
     maxWidth: "42%",
@@ -400,7 +383,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     color: COLORS.accent,
     fontSize: 12,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   timeBadgeTextNear: {
     color: COLORS.accentText,
@@ -428,4 +411,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-});
+}));

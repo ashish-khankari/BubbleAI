@@ -1,3 +1,4 @@
+import {Illustration} from "./LivingSky";
 import React, {useEffect, useRef, useState} from "react";
 import {ActivityIndicator, Alert, Animated as Motion, BackHandler, Image, Keyboard, Linking, Pressable,
   ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from "react-native";
@@ -21,10 +22,10 @@ type ActionProps = {title:string; press:()=>void; kind?:"google"|"username"|"ema
 function Action({title, press, kind}: ActionProps) {
   const plain = kind==="link" || kind==="danger";
   const method = kind==="email" || kind==="username";
-  const color = kind==="google" ? "#1F1F1F" : method ? c.textPrimary :
+  const color = kind==="google" ? "#1F1F1F" : kind==="username"?c.bg:method ? c.textPrimary :
     kind==="danger" ? c.danger : plain ? c.accentText : c.bg;
   return <Pressable accessibilityRole="button" onPress={press}
-    style={({pressed})=>[s.action,plain?s.plain:kind==="google"?s.google:method?s.method:s.primary,
+    style={({pressed})=>[s.action,plain?s.plain:kind==="google"?s.google:method?[s.method,kind==="username"&&s.primary]:s.primary,
       pressed && {opacity:.74,transform:[{scale:.985}]}]}>
     {kind==="google" && <View style={s.googleLogo}>
       <Image source={require("../../assets/google-signin.png")} style={{width:40,height:40}}/>
@@ -35,7 +36,7 @@ function Action({title, press, kind}: ActionProps) {
     {kind==="username" && <Svg width={21} height={21} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7}>
       <Path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21c0-9 16-9 16 0" strokeLinecap="round"/>
     </Svg>}
-    <Text style={[s.label,{color,fontWeight:kind==="google"?"500":"600",fontSize:plain?15:16}]}>{title}</Text>
+    <Text style={[s.label,{color,fontFamily:"ManropeBold",fontSize:plain?15:16}]}>{title}</Text>
   </Pressable>;
 }
 
@@ -170,6 +171,10 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   }
 
   const title = member ? (pending?"verify":"account") : mode==="choose" ? (onboarding?"welcome":"account") : mode;
+  const heading=uiLocale==="en" && (title==="login" || title==="register" || title==="welcome") ?
+    <>{title==="login"?"Welcome ":title==="register"?"Create an ":"Come on "}
+      <Text style={{color:c.accentText,fontFamily:"GelasioItalic"}}>{title==="login"?"back.":title==="register"?"account.":"in."}</Text>
+    </> : tr(title);
   const submitAction=<Action title={tr(mode==="reset"&&!useUsername?"send":mode==="choose"?"login":mode)} press={submit}/>;
   return <SafeAreaView style={s.safe} edges={["left","right","bottom"]}>
     <View style={{flex:1,paddingBottom:keyboard.overlap}} ref={keyboard.viewport} onLayout={keyboard.resize} collapsable={false}>
@@ -184,8 +189,14 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
       </Motion.View>
       <Animated.View entering={reduced?undefined:FadeInDown.duration(290)}
         style={[s.content,(small || creatingUsername)&&{gap:12,paddingBottom:6}]}>
+        {pending || (!onboarding && !member && !form) ? <View style={{alignSelf:"center"}}>
+          <Illustration scene={pending?"plane":"boat"} size={small?105:155}/>
+        </View> : null}
+        {member && !pending && <View style={{width:72,height:72,borderRadius:36,alignSelf:"center",backgroundColor:c.accent,alignItems:"center",justifyContent:"center"}}>
+          <Text style={{fontFamily:"Gelasio",fontSize:34,color:c.onAccent}}>{(user.username||user.email||"B").slice(0,1).toUpperCase()}</Text>
+        </View>}
         <View style={s.heading}>
-          <Text accessibilityRole="header" style={[s.title,uiLocale==="en"&&{letterSpacing:-.9},small&&{fontSize:26}]}>{tr(title)}</Text>
+          <Text accessibilityRole="header" style={[s.title,form&&{textAlign:"left"},uiLocale==="en"&&{letterSpacing:-.9},small&&{fontSize:26}]}>{heading}</Text>
           {member && <Text selectable style={s.description}>{user.username || user.email}</Text>}
           {!form && !member && <Text style={s.description}>{tr(onboarding?"later":"local")}</Text>}
           {form && mode!=="reset" && <Text style={s.note}>{tr("autoNotice")}</Text>}
@@ -219,8 +230,6 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
               })},
             ])}/>
           </> : mode==="choose" ? <>
-            {(onboarding || (!user && !settings.guestRequested)) &&
-              <Action title={tr("guest")} press={()=>void run(()=>enter(true))}/>}
             <Action kind="google" title={tr("google")} press={()=>void run(async()=>{
               if (ok(await perform(auth=>auth.google()))) await signedIn();
             })}/>
@@ -228,6 +237,8 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
               <Action kind="username" title={tr("username")} press={()=>{setUseUsername(true); switchTo("login");}}/>
               <Action kind="email" title={tr("email")} press={()=>{setUseUsername(false); switchTo("login");}}/>
             </View>
+            {(onboarding || (!user && !settings.guestRequested)) &&
+              <Action kind="link" title={tr("guest")} press={()=>void run(()=>enter(true))}/>}
           </> : <>
             <Text style={s.fieldName}>{identifierLabel}</Text>
             <TextInput onFocus={keyboard.focus} accessibilityLabel={identifierLabel} value={address} onChangeText={setAddress}
@@ -247,7 +258,7 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
               <Text style={s.fieldName}>{tr(recovering?"newPassword":"password")}</Text>
               <View style={s.pass}>
                 <TextInput ref={passwordInput} onFocus={keyboard.focus} accessibilityLabel={tr(recovering?"newPassword":"password")} value={password}
-                  style={[s.field,{flex:1,backgroundColor:"transparent"}]} onChangeText={setPassword} secureTextEntry={!shown}
+                  style={[s.field,{borderWidth:0,flex:1,backgroundColor:"transparent"}]} onChangeText={setPassword} secureTextEntry={!shown}
                   placeholder={tr(creatingUsername?"usernamePassword":mode==="register"?"passwordHint":"password")} placeholderTextColor={c.textMuted}
                   autoCapitalize="none" autoCorrect={false} autoComplete={mode!=="login"?"new-password":"current-password"}
                   blurOnSubmit={!creatingUsername}
@@ -300,30 +311,30 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
 const s=StyleSheet.create({
   safe:{flex:1,backgroundColor:c.bg},
   sticky:{paddingVertical:8,paddingHorizontal:24,alignSelf:"center",width:"100%",maxWidth:476},
-  content:{flexGrow:1,justifyContent:"space-evenly",gap:22,paddingTop:10,paddingBottom:20,paddingHorizontal:24,
+  content:{flexGrow:1,justifyContent:"flex-start",gap:22,paddingTop:26,paddingBottom:20,paddingHorizontal:24,
     width:"100%",maxWidth:476,alignSelf:"center"},
   heading:{gap:9},
-  title:{fontSize:32,fontWeight:"800",color:c.textPrimary,textAlign:"center"},
-  description:{fontSize:15,lineHeight:22,color:c.textSecondary,textAlign:"center"},
-  success:{fontSize:14,textAlign:"center",color:c.success},
+  title:{fontSize:36,fontFamily:"Gelasio",color:c.textPrimary,textAlign:"center"},
+  description:{fontFamily: "Manrope", fontSize:15,lineHeight:22,color:c.textSecondary,textAlign:"center"},
+  success:{fontFamily: "Manrope", fontSize:14,textAlign:"center",color:c.success},
   options:{gap:10},
   action:{minHeight:55,paddingHorizontal:15,borderRadius:30,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:10},
   label:{textAlign:"center",flexShrink:1},
   primary:{backgroundColor:c.accent},
-  google:{backgroundColor:"#FFF"},
+  google:{backgroundColor:c.surface,borderColor:c.borderStrong,borderWidth:1},
   googleLogo:{width:24,height:24,overflow:"hidden",alignItems:"center",justifyContent:"center"},
-  methods:{flexDirection:"row",gap:10},
-  method:{flex:1,borderColor:c.borderStrong,borderWidth:1,gap:7,paddingHorizontal:8,paddingVertical:8},
-  hint:{fontSize:13,lineHeight:18,color:c.textMuted,paddingHorizontal:4},
+  methods:{gap:10},
+  method:{borderColor:c.borderStrong,borderWidth:1,gap:7,paddingHorizontal:8,paddingVertical:8},
+  hint:{fontFamily: "Manrope", fontSize:13,lineHeight:18,color:c.textMuted,paddingHorizontal:4},
   plain:{minHeight:48},
-  fieldName:{color:c.textSecondary,fontSize:14,paddingLeft:4,fontWeight:"500"},
-  field:{minHeight:55,borderRadius:17,backgroundColor:c.surface,color:c.textPrimary,fontSize:16,paddingHorizontal:16},
-  pass:{borderRadius:17,backgroundColor:c.surface,flexDirection:"row",alignItems:"center"},
+  fieldName:{color:c.textSecondary,fontSize:14,paddingLeft:4,fontFamily: "Manrope"},
+  field:{minHeight:55,borderRadius:12,borderWidth:1,borderColor:c.borderStrong,backgroundColor:c.surface,color:c.textPrimary,fontFamily: "Manrope", fontSize:16,paddingHorizontal:16},
+  pass:{borderWidth:1,borderColor:c.borderStrong,borderRadius:12,backgroundColor:c.surface,flexDirection:"row",alignItems:"center"},
   show:{minHeight:48,paddingHorizontal:16,justifyContent:"center"},
   forgot:{minHeight:44,alignSelf:"flex-end",justifyContent:"center",paddingHorizontal:5},
   legal:{gap:6},
-  note:{fontSize:13,lineHeight:19,color:c.textMuted,textAlign:"center"},
+  note:{fontFamily: "Manrope", fontSize:13,lineHeight:19,color:c.textMuted,textAlign:"center"},
   links:{flexDirection:"row",justifyContent:"center",flexWrap:"wrap",columnGap:19},
   link:{minHeight:44,justifyContent:"center"},
-  linkText:{fontSize:13,color:c.accent,textDecorationLine:"underline"},
+  linkText:{fontFamily: "Manrope", fontSize:13,color:c.accent,textDecorationLine:"underline"},
 });

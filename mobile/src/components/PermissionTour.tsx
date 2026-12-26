@@ -60,7 +60,7 @@ export function PermissionTour({back,next}:{back:()=>void;next:()=>void}){
             accessibilityLabel={title+", "+description+", "+(ok?tr("Allowed","अनुमति मिली","परवानगी आहे"):tr("Allow","अनुमति दें","परवानगी द्या"))}
             disabled={ok||busy} style={({pressed})=>[s.row,pressed&&{opacity:.7}]} onPress={()=>void allow(i)}>
             <Svg width={23} height={23} viewBox="0 0 24 24">
-              <Path d={path} fill="none" stroke={c.accentText} strokeWidth={1.65} strokeLinejoin="round" strokeLinecap="round"/>
+              <Path d={path} fill="none" stroke={c.textPrimary} strokeWidth={1.65} strokeLinejoin="round" strokeLinecap="round"/>
             </Svg>
             <View style={{flex:1,gap:3}}>
               <Text style={s.name}>{title}</Text><Text style={s.sub}>{description}</Text>
@@ -80,11 +80,11 @@ export function PermissionTour({back,next}:{back:()=>void;next:()=>void}){
 }
 const s=StyleSheet.create({
   root:{flex:1,backgroundColor:c.bg},body:{paddingHorizontal:24,width:"100%",maxWidth:480,alignSelf:"center",flexGrow:1,justifyContent:"center"},
-  title:{fontSize:30,fontWeight:"800",color:c.textPrimary,marginTop:6},description:{fontSize:15,lineHeight:21,color:c.textSecondary,marginTop:7,marginBottom:14},
-  name:{fontWeight:"600",fontSize:16,color:c.textPrimary},sub:{fontSize:13,lineHeight:18,color:c.textSecondary},
+  title:{fontSize:35,fontFamily:"Gelasio",letterSpacing:-1,color:c.textPrimary,marginTop:6},description:{fontFamily: "Manrope", fontSize:15,lineHeight:21,color:c.textSecondary,marginTop:7,marginBottom:14},
+  name:{fontFamily: "ManropeSemi",fontSize:16,color:c.textPrimary},sub:{fontFamily: "Manrope", fontSize:13,lineHeight:18,color:c.textSecondary},
   row:{flexDirection:"row",gap:14,alignItems:"center",minHeight:72,paddingVertical:12,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:c.borderStrong},
-  check:{backgroundColor:c.successSoft,padding:6,borderRadius:20},allow:{color:c.accent,fontWeight:"600",fontSize:14,paddingVertical:8},
+  check:{backgroundColor:c.successSoft,padding:6,borderRadius:20},allow:{color:c.accentText,fontFamily: "ManropeSemi",fontSize:14,paddingVertical:8},
   foot:{paddingHorizontal:24,paddingTop:12,paddingBottom:8,width:"100%",maxWidth:480,alignSelf:"center"},
   next:{minHeight:54,borderRadius:30,backgroundColor:c.accent,alignItems:"center",justifyContent:"center"},
-  cta:{fontSize:17,color:c.bg,fontWeight:"700"},
+  cta:{fontSize:17,color:c.bg,fontFamily: "ManropeBold"},
 });

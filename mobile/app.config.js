@@ -18,10 +18,10 @@ module.exports = ({ config }) => ({
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
-  userInterfaceStyle: "dark",
-  backgroundColor: "#18152F",
-  androidStatusBar: { backgroundColor: "#18152F", barStyle: "light-content" },
-  androidNavigationBar: { backgroundColor: "#18152F", barStyle: "light-content" },
+  userInterfaceStyle: "light",
+  backgroundColor: "#FDFAF1",
+  androidStatusBar: { backgroundColor: "#FFE5B7", barStyle: "dark-content" },
+  androidNavigationBar: { backgroundColor: "#FDFAF1", barStyle: "dark-content" },
   newArchEnabled: false, // Stable compatibility for custom Kotlin overlay service
   platforms: ["android"],
   android: {
@@ -63,7 +63,7 @@ module.exports = ({ config }) => ({
   plugins: [
     "expo-router",
     ["expo-splash-screen", {
-      image: "./assets/splash-icon.png", imageWidth: 144, backgroundColor: "#18152F"
+      image: "./assets/splash-icon.png", imageWidth: 144, backgroundColor: "#FFE5B7"
     }],
     "./plugins/withLaunchTheme",
     "./plugins/withPlanFonts",
@@ -89,7 +89,7 @@ module.exports = ({ config }) => ({
     [
       "expo-notifications",
       {
-        color: "#FFEDC3",
+        color: "#E64D1E",
         defaultChannel: "task-reminders",
       },
     ],

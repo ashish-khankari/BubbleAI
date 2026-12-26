@@ -1,3 +1,5 @@
+import {DeleteSheet} from "./DeleteSheet";
+import {paperStyles} from "./usePaper";
 import { ModePicker } from "./ReminderSettings";
 import type { AlertMode } from "../types";
 import React, { useEffect, useState } from "react";
@@ -18,7 +20,7 @@ import type {
   TaskRecurrence,
   TaskWithComputed,
 } from "../types";
-import { COLORS, MIN_TOUCH_TARGET, RADII, SPACING } from "../constants/theme";
+import { MIN_TOUCH_TARGET, RADII, SPACING } from "../constants/theme";
 import {
   formatDueLabel,
   formatIsoWithOffset,
@@ -28,7 +30,6 @@ import {
 import {
   ALL_TASK_CATEGORIES,
   ALL_TASK_RECURRENCES,
-  CATEGORY_META,
   categoryLabel,
   recurrenceLabel,
 } from "../domain/recurrence";
@@ -79,6 +80,7 @@ export function TaskEditorModal({
   onSave,
   onDelete,
 }: Props) {
+  const [COLORS, styles] = useStyles();
   const { t, uiLocale, settings } = useApp();
   const [checkingTime,setCheckingTime] = useState(false);
   const requestId = React.useRef(0);
@@ -121,6 +123,8 @@ export function TaskEditorModal({
     }
   }, [task, creating, initialDueIso]);
 
+  const [deleting,setDeleting]=useState(false);
+  useEffect(()=>setDeleting(false),[task?.id,isOpen]);
   if (!isOpen) return null;
 
   const applyPresetDue = (
@@ -206,20 +210,7 @@ export function TaskEditorModal({
     }
   };
 
-  const handleDelete = () => {
-    if (!task) return;
-    Alert.alert(t.deleteConfirmTitle, `"${task.title}"`, [
-      { text: t.cancel, style: "cancel" },
-      {
-        text: t.delete,
-        style: "destructive",
-        onPress: async () => {
-          onClose();
-          await onDelete(task);
-        },
-      },
-    ]);
-  };
+  const handleDelete=()=>setDeleting(true);
 
   return (
     <Modal
@@ -228,6 +219,8 @@ export function TaskEditorModal({
       transparent
       onRequestClose={onClose}
     >
+      {deleting && task && <DeleteSheet title={task.title} cancel={()=>setDeleting(false)}
+        confirm={()=>{setDeleting(false);onClose();void onDelete(task);}}/>}
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -394,7 +387,6 @@ export function TaskEditorModal({
             <View style={styles.chipRow}>
               {ALL_TASK_CATEGORIES.map((cat) => {
                 const selected = category === cat;
-                const meta = CATEGORY_META[cat];
                 return (
                   <Pressable
                     key={cat}
@@ -404,16 +396,16 @@ export function TaskEditorModal({
                     style={[
                       styles.chip,
                       selected && {
-                        backgroundColor: meta.tint,
+                        backgroundColor: COLORS.accent,
                         borderWidth: 1,
-                        borderColor: meta.color,
+                        borderColor: COLORS.accent,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.chipText,
-                        selected && { color: meta.color, fontWeight: "700" },
+                        selected && { color: COLORS.onAccent, fontFamily: "ManropeBold" },
                       ]}
                     >
                       {categoryLabel(cat,uiLocale)}
@@ -495,10 +487,10 @@ export function TaskEditorModal({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   titleField: {
     backgroundColor: COLORS.bgSubtle, borderColor: COLORS.borderStrong, borderWidth:1,
-    fontSize:20,fontWeight:"600",minHeight:62,
+    fontSize:20,fontFamily: "ManropeSemi",minHeight:62,
   },
   backdrop: {
     flex: 1,
@@ -533,7 +525,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     color: COLORS.textPrimary,
     fontSize: 27,
-    fontWeight: "700",
+    fontFamily: "Gelasio",
     letterSpacing: -0.4,
   },
   closeBtn: {
@@ -546,30 +538,30 @@ const styles = StyleSheet.create({
   closeText: {
     color: COLORS.textSecondary,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   scrollContent: {
     paddingBottom: SPACING.lg,
   },
   transcriptNote: {
     color: COLORS.textMuted,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     marginBottom: SPACING.sm,
   },
   label: {
     color: COLORS.textSecondary,
     fontSize: 12,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
     letterSpacing: 0.3,
     textTransform: "uppercase",
     marginBottom: 8,
     marginTop: SPACING.md,
   },
   input: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.lg,
+    backgroundColor: COLORS.bg,
+    borderWidth:1,borderColor:COLORS.borderStrong,borderRadius: 13,
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontFamily: "Manrope", fontSize: 15,
     paddingHorizontal: SPACING.lg,
     paddingVertical: 13,
     marginBottom: SPACING.xs,
@@ -594,11 +586,11 @@ const styles = StyleSheet.create({
   segmentText: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   segmentTextSelected: {
     color: COLORS.onAccent,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   chipRow: {
     flexDirection: "row",
@@ -616,14 +608,14 @@ const styles = StyleSheet.create({
   chipText: {
     color: COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   chipSelectedAccent: {
     backgroundColor: COLORS.accent,
   },
   chipTextSelectedAccent: {
     color: COLORS.onAccent,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   inlineRow: {
     flexDirection: "row",
@@ -642,7 +634,7 @@ const styles = StyleSheet.create({
   setDueText: {
     color: COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   footer: {
     flexDirection: "row",
@@ -659,7 +651,7 @@ const styles = StyleSheet.create({
   },
   deleteText: {
     color: COLORS.danger,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     fontSize: 15,
   },
   saveBtn: {
@@ -672,7 +664,7 @@ const styles = StyleSheet.create({
   },
   saveText: {
     color: COLORS.onAccent,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     fontSize: 15,
   },
-});
+}));

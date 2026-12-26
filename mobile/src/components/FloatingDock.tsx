@@ -1,3 +1,4 @@
+import {paperStyles} from "./usePaper";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
@@ -10,7 +11,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { COLORS, RADII, SPACING } from "../constants/theme";
+import { RADII, SPACING } from "../constants/theme";
 import { useApp } from "../context/AppContext";
 import { useVoiceCapture } from "./VoiceMicBar";
 import { AppIcon, type AppIconName } from "./AppIcon";
@@ -30,6 +31,7 @@ export function FloatingDock({
   descriptors,
   navigation,
 }: BottomTabBarProps) {
+  const [COLORS, styles] = useStyles();
   const insets = useSafeAreaInsets();
   const {
     settings,
@@ -189,7 +191,7 @@ export function FloatingDock({
                 <AppIcon
                   name={iconName}
                   size={20}
-                  color={isFocused ? COLORS.accent : COLORS.textMuted}
+                  color={isFocused ? COLORS.accentText : COLORS.textMuted}
                 />
                 <Text
                   style={[
@@ -230,7 +232,7 @@ export function FloatingDock({
               }
               style={[styles.micFab, listening && styles.micFabActive]}
             >
-              <AppIcon name={listening ? "stop" : "mic"} size={27} color={COLORS.onAccent} />
+              <AppIcon name={listening ? "stop" : "mic"} size={27} color="#FFFAEE" />
             </Pressable>
           </Animated.View>
         </View>
@@ -239,7 +241,7 @@ export function FloatingDock({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   dockOverlay: {
     backgroundColor: COLORS.bg,
     paddingTop: 10,
@@ -274,7 +276,7 @@ const styles = StyleSheet.create({
   errorText: {
     flex: 1,
     color: COLORS.warning,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     lineHeight: 18,
   },
   dockRow: {
@@ -292,7 +294,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.specular,
     padding: 5,
     height: 64,
-    elevation: 12,
+    elevation: 4,
   },
   tabItem: {
     flex: 1,
@@ -310,11 +312,11 @@ const styles = StyleSheet.create({
   tabLabel: {
     color: COLORS.textMuted,
     fontSize: 11,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   tabLabelActive: {
     color: COLORS.textPrimary,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   fabWrap: {
     width: 64,
@@ -327,18 +329,18 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: COLORS.accent,
+    backgroundColor: "#E64D1E",
   },
   micFab: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: COLORS.accent,
+    backgroundColor: "#E64D1E",
     alignItems: "center",
     justifyContent: "center",
-    elevation: 14,
+    elevation: 6, borderWidth:2,borderColor:"#FFF6E7",borderBottomWidth:4,borderBottomColor:"#9A3218",
   },
   micFabActive: {
     backgroundColor: COLORS.danger,
   },
-});
+}));

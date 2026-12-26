@@ -124,6 +124,10 @@ class BubbleOverlayModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("BubbleOverlay")
+    View(HarbourView::class) {
+      Prop("scene") { view: HarbourView, scene: String -> view.scene = scene }
+      Prop("running") { view: HarbourView, running: Boolean -> view.running = running }
+    }
 
     Events(
       "onVoiceCapture",

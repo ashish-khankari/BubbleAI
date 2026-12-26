@@ -1,10 +1,11 @@
+import {paperStyles} from "./usePaper";
 import React, { useState } from "react";
 import {
   KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View,
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { COLORS as c } from "../constants/theme";
+
 import { useApp } from "../context/AppContext";
 import { AppIcon } from "./AppIcon";
 
@@ -22,6 +23,7 @@ const strings = {
 };
 
 export function VoicePalette() {
+  const [c, s] = useStyles();
   const { settings, updateSettings, uiLocale } = useApp();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -69,6 +71,7 @@ export function VoicePalette() {
 }
 
 export function VoiceStudio({initial, close}: {initial: string; close: () => void}) {
+  const [c, s] = useStyles();
   const { settings, uiLocale, t, handleSpokenTranscript } = useApp();
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -93,7 +96,7 @@ export function VoiceStudio({initial, close}: {initial: string; close: () => voi
         <View style={s.panel}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap: 16}}>
             <View style={s.row}>
-              <Text style={[s.heading, {fontSize: 20}]}>{copy[2]}</Text>
+              <Text style={[s.heading, {fontSize: 25,fontFamily:"Gelasio"}]}>{copy[2]}</Text>
               <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={t.cancel} onPress={close} style={s.close}>
                 <AppIcon name="close" size={21} color={c.textPrimary} />
               </Pressable>
@@ -121,23 +124,23 @@ export function VoiceStudio({initial, close}: {initial: string; close: () => voi
   );
 }
 
-const s = StyleSheet.create({
+const useStyles = paperStyles(c => StyleSheet.create({
   palette: {backgroundColor:c.bgSubtle,paddingHorizontal:12,borderWidth:1,borderColor:c.border,borderRadius:18,marginBottom:14},
   language: {flex:1,minHeight:50,flexDirection:"row",alignItems:"center",gap:9},
   row: {flexDirection: "row", alignItems: "center", gap: 8},
   wave: {flexDirection: "row", alignItems: "center", gap: 2},
-  heading: {color: c.textPrimary, flex: 1, fontSize: 14, fontWeight: "700"},
+  heading: {color: c.textPrimary, flex: 1, fontSize: 14, fontFamily: "ManropeBold"},
   link: {minHeight: 48, flexDirection: "row", alignItems: "center", gap: 3},
-  linkText: {fontSize: 13, color: c.accentText, fontWeight: "700"},
+  linkText: {fontSize: 13, color: c.accentText, fontFamily: "ManropeBold"},
   modes: {flexDirection: "row", gap: 5, marginBottom:10},
   mode: {flex: 1, alignItems: "center", justifyContent: "center", minHeight: 48, backgroundColor: c.surfaceElevated, borderRadius: 16},
   active: {backgroundColor: c.accent},
-  modeText: {color: c.textPrimary, fontSize: 14, fontWeight: "600"},
+  modeText: {color: c.textPrimary, fontSize: 14, fontFamily: "ManropeSemi"},
   scrim: {flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.66)"},
   panel: {maxHeight: "92%", borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: c.surface, padding: 22, paddingBottom: 32},
   close: {width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: c.surfaceHigh},
-  input: {fontSize: 21, lineHeight: 32, color: c.textPrimary, minHeight: 116, textAlignVertical: "top", backgroundColor: c.bg, borderRadius: 20, padding: 16},
-  caption: {color: c.textSecondary, fontSize: 13, fontWeight: "600"},
+  input: {fontFamily: "Manrope", fontSize: 21, lineHeight: 32, color: c.textPrimary, minHeight: 116, textAlignVertical: "top", backgroundColor: c.bg, borderRadius: 20, padding: 16},
+  caption: {color: c.textSecondary, fontSize: 13, fontFamily: "ManropeSemi"},
   button: {minHeight: 54, alignItems: "center", justifyContent: "center", backgroundColor: c.accent, borderRadius: 18},
-  buttonText: {color: c.onAccent, fontWeight: "800", fontSize: 16},
-});
+  buttonText: {color: c.onAccent, fontFamily: "ManropeBold", fontSize: 16},
+}));

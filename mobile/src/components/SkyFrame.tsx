@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from "react";
+import React, {useState} from "react";
 import {Pressable, StyleSheet, Text, useWindowDimensions, View} from "react-native";
 import {StatusBar} from "expo-status-bar";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -9,11 +9,8 @@ import {skyAt} from "../domain/sky";
 import {useApp} from "../context/AppContext";
 import {ground, LivingSky} from "./LivingSky";
 
-export const cream="#FFEDC3";
-export function useSky(){
-  const {settings, clockTick}=useApp();
-  return useMemo(()=>skyAt(new Date(clockTick),settings.skyLocation),[clockTick,settings.skyLocation]);
-}
+export {useSky} from "./SkyProvider";
+const navy="#15233E";
 
 const paths={
   previous:"M20 12H4m7-7-7 7 7 7",
@@ -33,7 +30,7 @@ export function Glyph({name,ink,size=23}:{name:keyof typeof paths;ink:string;siz
   </Svg>;
 }
 
-export function SkyButton({label,icon,ink=cream,press,hold}:{
+export function SkyButton({label,icon,ink=navy,press,hold}:{
   label:string;icon:keyof typeof paths;ink?:string;press:()=>void;hold?:()=>void;
 }){
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} onLongPress={hold}
@@ -54,13 +51,13 @@ export function SkyFrame({sky,menu,action,children,footer,burst,level,paused}:{
   const brand=<View style={frame.brand}>
     <Svg width={30} height={30} viewBox="0 0 30 30">
       <Circle cx={12} cy={17} r={9} fill="none" stroke={sky.ink} strokeWidth={5}/>
-      <Circle cx={24} cy={5} r={4.5} fill={sky.ink}/>
+      <Circle cx={24} cy={5} r={4.5} fill="#E64D1E"/>
     </Svg>
-    <Text style={[frame.word,{color:sky.ink}]}>Bubble</Text>
+    <Text style={[frame.word,{color:sky.ink}]}>Bubble AI</Text>
     {menu && <Glyph name="menu" size={18} ink={sky.ink}/>}
   </View>;
   return <View style={{flex:1,backgroundColor:ground}}>
-    {focused && <StatusBar style={sky.night?"light":"dark"} backgroundColor={sky.colors[0]}/>}
+    {focused && <StatusBar style={sky.night?"light":"dark"} backgroundColor="transparent"/>}
     <View style={{flex:1,overflow:"hidden"}} onLayout={({nativeEvent:{layout}})=>setSize({width:layout.width,height:layout.height})}>
       <LivingSky width={size.width} height={size.height} sky={sky} celebration={burst} voice={level} paused={paused}/>
       <View style={[frame.header,{paddingTop:insets.top+(height<690?6:16)}]}>
@@ -78,11 +75,11 @@ export const frame=StyleSheet.create({
   header:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",paddingHorizontal:24},
   actions:{flexDirection:"row",alignItems:"center",gap:7},
   brand:{flexDirection:"row",gap:7,alignItems:"center",minHeight:48},
-  word:{fontWeight:"700",letterSpacing:-1.1,fontSize:24},
-  circle:{minWidth:48,minHeight:48,borderRadius:26,borderWidth:1.35,justifyContent:"center",alignItems:"center"},
+  word:{fontFamily: "ManropeBold",letterSpacing:-1.1,fontSize:24},
+  circle:{minWidth:48,minHeight:48,borderRadius:26,borderWidth:0,justifyContent:"center",alignItems:"center"},
   pressed:{opacity:0.7,transform:[{scale:0.96}]},
   footer:{paddingHorizontal:22,flexDirection:"row",alignItems:"center",gap:14,paddingTop:10,backgroundColor:ground},
-  primary:{flex:1,minHeight:58,borderRadius:31,backgroundColor:cream,justifyContent:"center",alignItems:"center",
+  primary:{flex:1,minHeight:58,borderRadius:31,backgroundColor:navy,justifyContent:"center",alignItems:"center",
     paddingHorizontal:10,flexDirection:"row",gap:9},
-  primaryText:{fontSize:18,fontWeight:"700",letterSpacing:-0.35,color:ground,textAlign:"center",flexShrink:1},
+  primaryText:{fontSize:18,fontFamily: "ManropeBold",letterSpacing:-0.35,color:ground,textAlign:"center",flexShrink:1},
 });

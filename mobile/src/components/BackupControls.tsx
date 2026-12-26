@@ -1,3 +1,4 @@
+import {Illustration} from "./LivingSky";
 import React,{useState} from "react";
 import {Alert,Pressable,StyleSheet,Text,View} from "react-native";
 import {useAuth} from "../context/AuthContext";
@@ -46,13 +47,14 @@ export function BackupControls(){
   ]);
   return <View style={s.panel}>
     <Text style={s.title}>{tr("backup")}</Text>
+    {label==="tasksRecovered" && <View style={{alignSelf:"center"}}><Illustration scene="boat" size={126}/></View>}
     <Text accessibilityLiveRegion="polite" style={s.sub}>{tr(label)}{label==="tasksRecovered" && ` · ${cloud.recovered}`}</Text>
     {cloud.enabled && ["tasksRecovered","alreadyHere","emptyCopy"].includes(label) && <Text style={s.sub}>{tr("enabled")}</Text>}
     {!cloud.enabled && label!=="disabled" && !busy && <Text style={s.sub}>{tr("disabled")}</Text>}
     <Text style={s.sub}>{tr("onDevice")} · {tasks.length}</Text>
     {!!cloud.time && <Text style={s.sub}>{tr("lastBackup")} · {new Date(cloud.time).toLocaleString()}</Text>}
     <Pressable disabled={busy} accessibilityRole="button" style={s.button} onPress={cloud.enabled?()=>void sync("now"):enable}>
-      <Text style={s.link}>{tr(cloud.enabled?"syncNow":"enableBackup")}</Text>
+      <Text style={[s.link,{color:c.onAccent}]}>{tr(cloud.enabled?"syncNow":"enableBackup")}</Text>
     </Pressable>
     <Pressable disabled={busy || isOffline} accessibilityRole="button" style={s.touch} onPress={()=>void sync("restore")}>
       <Text style={s.link}>{tr("restoreMissing")}</Text>
@@ -79,12 +81,12 @@ export function BackupControls(){
   </View>;
 }
 const s=StyleSheet.create({
-  panel:{padding:17,borderRadius:24,backgroundColor:c.surface,gap:7},
-  title:{color:c.textPrimary,fontWeight:"700",fontSize:18},
-  sub:{color:c.textSecondary,fontSize:14,lineHeight:20},
+  panel:{borderWidth:1,borderColor:c.border,padding:17,borderRadius:24,backgroundColor:c.surface,gap:7},
+  title:{color:c.textPrimary,fontFamily:"Gelasio",fontSize:24},
+  sub:{color:c.textSecondary,fontFamily: "Manrope", fontSize:14,lineHeight:20},
   actions:{flexDirection:"row",columnGap:20,flexWrap:"wrap",justifyContent:"space-around"},
-  touch:{justifyContent:"center",minHeight:44,alignItems:"center"},
-  button:{minHeight:48,borderRadius:26,alignItems:"center",justifyContent:"center",backgroundColor:c.accentSoft,marginTop:5},
-  link:{fontSize:15,color:c.accent,fontWeight:"600",textAlign:"center"},
+  touch:{borderBottomWidth:1,borderColor:c.border,justifyContent:"center",minHeight:44,alignItems:"center"},
+  button:{minHeight:48,borderRadius:26,alignItems:"center",justifyContent:"center",backgroundColor:c.accent,marginTop:5},
+  link:{fontSize:15,color:c.accent,fontFamily: "ManropeSemi",textAlign:"center"},
   code:{color:c.textPrimary,fontSize:16,fontFamily:"monospace",textAlign:"center"},
 });

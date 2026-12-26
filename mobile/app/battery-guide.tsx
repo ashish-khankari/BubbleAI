@@ -1,3 +1,4 @@
+import {paperStyles} from "../src/components/usePaper";
 import React, { useEffect, useState } from "react";
 import {
   AppState,
@@ -13,7 +14,6 @@ import { useRouter } from "expo-router";
 import { AppIcon } from "../src/components/AppIcon";
 import { BubbleOverlay, isBubbleOverlayAvailable } from "bubble-overlay";
 import {
-  COLORS,
   MIN_TOUCH_TARGET,
   RADII,
   SPACING,
@@ -86,6 +86,7 @@ const OEM_GUIDES: OemGuide[] = [
 ];
 
 export default function BatteryGuideScreen() {
+  const [COLORS, styles] = useStyles();
   const router = useRouter();
   const [manufacturer, setManufacturer] = useState("android");
   const [ignoringBattery, setIgnoringBattery] = useState(false);
@@ -119,7 +120,7 @@ export default function BatteryGuideScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["left","right","bottom"]}>
-      <SkyHeader title="Background setup" back={() => router.back()}/>
+      <SkyHeader title="Background access" back={() => router.back()}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -206,7 +207,7 @@ export default function BatteryGuideScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -232,12 +233,12 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     color: COLORS.textSecondary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
   },
   summaryValue: {
     color: COLORS.textPrimary,
     fontSize: 14,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   divider: {
     height: StyleSheet.hairlineWidth,
@@ -259,12 +260,12 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: COLORS.onAccent,
     fontSize: 14,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   sectionLabel: {
     color: COLORS.textMuted,
     fontSize: 13,
-    fontWeight: "500",
+    fontFamily: "Manrope",
     marginTop: SPACING.xl,
     marginBottom: SPACING.sm,
   },
@@ -285,16 +286,16 @@ const styles = StyleSheet.create({
   oemTitle: {
     color: COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   detectedLabel: {
     color: COLORS.accentText,
     fontSize: 12,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
   stepText: {
     color: COLORS.textSecondary,
-    fontSize: 13,
+    fontFamily: "Manrope", fontSize: 13,
     lineHeight: 20,
     marginBottom: 3,
   },
@@ -311,6 +312,6 @@ const styles = StyleSheet.create({
   oemLinkText: {
     color: COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: "500",
+    fontFamily: "Manrope",
   },
-});
+}));

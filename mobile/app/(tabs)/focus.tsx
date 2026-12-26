@@ -1,3 +1,5 @@
+import {paperStyles} from "../../src/components/usePaper";
+import {Illustration} from "../../src/components/LivingSky";
 import React, { useMemo } from "react";
 import {
   Alert,
@@ -13,7 +15,7 @@ import { useRouter } from "expo-router";
 import { FocusClock } from "../../src/components/FocusClock";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
-import { COLORS, RADII, SPACING } from "../../src/constants/theme";
+import { RADII, SPACING } from "../../src/constants/theme";
 import {
   formatCountdownLabel,
   formatDueLabel,
@@ -22,6 +24,7 @@ import {
 import { dailyDeck } from "../../src/domain/dailyDeck";
 
 export default function FocusScreen() {
+  const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
     tasks,
@@ -91,16 +94,8 @@ export default function FocusScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["left","right"]}>
-      <SkyHeader title={t.focusTitle} caption={t.todayProgress}
-        detail={<View style={{width:"85%",gap:7}}>
-          <Text style={{color:COLORS.textPrimary,fontWeight:"600"}} numberOfLines={1} adjustsFontSizeToFit>
-            {t.completedOf(metrics.todayDone,metrics.todayTotal)} · {progressPct}%
-          </Text>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill,{width:`${progressPct}%`},progressPct===100 && {backgroundColor:COLORS.success}]}/>
-          </View>
-        </View>}
-        actions={<SkyAction name="options-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>}/>
+      <SkyHeader title={t.focusTitle} caption={t.completedOf(metrics.todayDone,metrics.todayTotal)+" · "+progressPct+"%"}
+        corner={<SkyAction name="settings-outline" label={t.settingsTitle} onPress={() => router.push("/settings")}/>}/>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -180,6 +175,7 @@ export default function FocusScreen() {
           </View>
         ) : (
           <View style={styles.clearCard}>
+            <View style={{alignSelf:"center"}}><Illustration scene="chai" size={130}/></View>
             <Text style={styles.upNextTitle}>{t.allClearTitle}</Text>
             <Text style={styles.clearSubtitle}>{t.allClearSub}</Text>
           </View>
@@ -187,12 +183,12 @@ export default function FocusScreen() {
 
         <View style={styles.bentoGrid}>
           <View style={styles.bentoRow}>
-            <BentoTile label={t.statOverdue} value={metrics.overdue} bg={COLORS.warningContainer} accent={COLORS.warning} />
-            <BentoTile label={t.statUpcoming} value={metrics.upcoming} bg={COLORS.infoContainer} accent={COLORS.info} />
+            <BentoTile label={t.statOverdue} value={metrics.overdue} bg={COLORS.accentSoft} accent={COLORS.warning} />
+            <BentoTile label={t.statUpcoming} value={metrics.upcoming} bg={COLORS.accentSoft} accent={COLORS.info} />
           </View>
           <View style={styles.bentoRow}>
-            <BentoTile label={t.statHighPriority} value={metrics.highPriority} bg={COLORS.accentContainer} accent={COLORS.accentText} />
-            <BentoTile label={t.statDoneTotal} value={metrics.doneTotal} bg={COLORS.successContainer} accent={COLORS.success} />
+            <BentoTile label={t.statHighPriority} value={metrics.highPriority} bg={COLORS.accentSoft} accent={COLORS.accentText} />
+            <BentoTile label={t.statDoneTotal} value={metrics.doneTotal} bg={COLORS.accentSoft} accent={COLORS.success} />
           </View>
         </View>
 
@@ -243,6 +239,7 @@ function BentoTile({
   bg: string;
   accent: string;
 }) {
+  const [COLORS, styles] = useStyles();
   return (
     <View style={[styles.bentoTile, { backgroundColor: bg }]}>
       <Text style={[styles.bentoValue, { color: accent }]}>{value}</Text>
@@ -253,7 +250,7 @@ function BentoTile({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -262,7 +259,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
     paddingBottom: 24,
   },
-  clearSubtitle: {color:COLORS.textSecondary,fontSize:14,lineHeight:21,marginTop:6},
+  clearSubtitle: {color:COLORS.textSecondary,fontFamily: "Manrope", fontSize:14,lineHeight:21,marginTop:6},
   progressTrack: {
     height: 6,
     borderRadius: 6,
@@ -291,19 +288,19 @@ const styles = StyleSheet.create({
   },
   bentoValue: {
     fontSize: 30,
-    fontWeight: "800",
+    fontFamily: "ManropeBold",
     letterSpacing: -0.8,
     marginBottom: 4,
   },
   bentoLabel: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   sectionLabel: {
     color: COLORS.textSecondary,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     letterSpacing: 0.7,
     textTransform: "uppercase",
     marginBottom: SPACING.sm,
@@ -335,7 +332,7 @@ const styles = StyleSheet.create({
   upNextDue: {
     color: COLORS.accentText,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   activePill: {
     paddingHorizontal: 10,
@@ -346,18 +343,18 @@ const styles = StyleSheet.create({
   activeTag: {
     color: COLORS.success,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   upNextTitle: {
     color: COLORS.textPrimary,
     fontSize: 21,
-    fontWeight: "700",
+    fontFamily: "Gelasio",
     lineHeight: 27,
     letterSpacing: -0.3,
   },
   upNextNotes: {
     color: COLORS.textSecondary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
     marginTop: 6,
     lineHeight: 20,
   },
@@ -379,7 +376,7 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: COLORS.onAccent,
     fontSize: 14,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   secondaryBtn: {
     paddingHorizontal: 16,
@@ -392,7 +389,7 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     color: COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   historyHeader: {
     flexDirection: "row",
@@ -403,7 +400,7 @@ const styles = StyleSheet.create({
   clearLink: {
     color: COLORS.danger,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   historyList: {
     gap: 8,
@@ -428,7 +425,7 @@ const styles = StyleSheet.create({
   historyTitle: {
     flex: 1,
     color: COLORS.textSecondary,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
     textDecorationLine: "line-through",
   },
   reopenBtn: {
@@ -441,6 +438,6 @@ const styles = StyleSheet.create({
   reopenText: {
     color: COLORS.textPrimary,
     fontSize: 12,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
-});
+}));

@@ -1,3 +1,4 @@
+import {paperStyles} from "../../src/components/usePaper";
 import React, { useMemo, useState } from "react";
 import {
   Pressable,
@@ -11,7 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
-import { COLORS, RADII, SPACING } from "../../src/constants/theme";
+import { RADII, SPACING } from "../../src/constants/theme";
 import {
   formatCountdownLabel,
   formatIsoWithOffset,
@@ -42,6 +43,7 @@ function formatClockShort(iso: string | null, timezone: string): string {
 }
 
 export default function ScheduleScreen() {
+  const [COLORS, styles] = useStyles();
   const {
     tasks,
     clockTick,
@@ -187,7 +189,7 @@ export default function ScheduleScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["left","right"]}>
       <SkyHeader title={t.scheduleTitle} caption={monthHeading}
-        actions={<Pressable accessibilityRole="button" style={styles.todayBtn} onPress={() => {
+        corner={<Pressable accessibilityRole="button" style={styles.todayBtn} onPress={() => {
           setViewYear(nowParts.year);
           setViewMonth(nowParts.month);
           setSelectedDay(todayStr);
@@ -438,7 +440,7 @@ export default function ScheduleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(COLORS => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -453,26 +455,20 @@ const styles = StyleSheet.create({
   todayBtnText: {
     color: COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   content: {
     paddingHorizontal: SPACING.xl,
     paddingBottom: 24,
   },
   monthSwitch: {flexDirection:"row",gap:8,minHeight:48,alignItems:"center",justifyContent:"center",flex:1},
-  slots:{marginBottom:16,gap:9},
-  slotHeading:{fontSize:13,color:COLORS.textSecondary,fontWeight:"600"},
-  slotRow:{flexDirection:"row",gap:8},
-  slot:{flex:1,minHeight:46,flexDirection:"row",gap:4,justifyContent:"center",alignItems:"center",
-    backgroundColor:COLORS.successContainer,borderRadius:16},
-  slotText:{fontSize:14,fontWeight:"600",fontVariant:["tabular-nums"],color:COLORS.success},
-  calendarCard: {
-    borderWidth:1,borderColor:COLORS.specular,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.xxl,
-    padding: SPACING.lg,
-    marginBottom: SPACING.xl,
-  },
+  slots:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",marginBottom:12,gap:9},
+  slotHeading:{fontSize:13,color:COLORS.textSecondary,fontFamily: "ManropeSemi"},
+  slotRow:{flexDirection:"row",gap:6,flex:1,flexWrap:"wrap"},
+  slot:{paddingHorizontal:9,minHeight:38,flexDirection:"row",gap:4,justifyContent:"center",alignItems:"center",
+    borderWidth:1,borderColor:COLORS.border,borderRadius:22},
+  slotText:{fontSize:14,fontFamily: "ManropeSemi",fontVariant:["tabular-nums"],color:COLORS.success},
+  calendarCard: {paddingVertical:4,marginBottom:8},
   monthNav: {
     flexDirection: "row",
     alignItems: "center",
@@ -483,14 +479,14 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.bg,
     alignItems: "center",
     justifyContent: "center",
   },
   monthLabel: {
     color: COLORS.textPrimary,
     fontSize: 16,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     letterSpacing: -0.2,
   },
   weekRow: {
@@ -502,14 +498,14 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: COLORS.textMuted,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
   },
   dayCell: {
-    minHeight:48,
+    minHeight:43,
     width: "14.2857%",
     alignItems: "center",
     paddingVertical: 4,
@@ -525,21 +521,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.accentContainer,
   },
   daySelected: {
-    backgroundColor: COLORS.accent,
+    backgroundColor:"#D74519",
     borderRadius:17,
   },
   dayText: {
     color: COLORS.textPrimary,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   dayTextToday: {
     color: COLORS.accentText,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   dayTextSelected: {
-    color: COLORS.onAccent,
-    fontWeight: "700",
+    color:"#FFFFFF",
+    fontFamily: "ManropeBold",
   },
   dotsRow: {
     flexDirection: "row",
@@ -576,7 +572,7 @@ const styles = StyleSheet.create({
   sectionHeading: {
     color: COLORS.textPrimary,
     fontSize: 18,
-    fontWeight: "700",
+    fontFamily:"Gelasio",
     letterSpacing: -0.3,
   },
   addForDayBtn: {
@@ -591,7 +587,7 @@ const styles = StyleSheet.create({
   addForDayText: {
     color: COLORS.onAccent,
     fontSize: 13,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   emptyDayCard: {
     backgroundColor: COLORS.surface,
@@ -602,7 +598,7 @@ const styles = StyleSheet.create({
   },
   emptyDayText: {
     color: COLORS.textMuted,
-    fontSize: 14,
+    fontFamily: "Manrope", fontSize: 14,
   },
   timelineWrap: {
     marginBottom: SPACING.md,
@@ -620,7 +616,7 @@ const styles = StyleSheet.create({
   spineTime: {
     color: COLORS.textSecondary,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
     marginBottom: 6,
   },
   spineDot: {
@@ -673,12 +669,12 @@ const styles = StyleSheet.create({
   soonCountdown: {
     color: COLORS.accentText,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
   soonTitle: {
     color: COLORS.textPrimary,
     fontSize: 15,
-    fontWeight: "600",
+    fontFamily: "ManropeSemi",
   },
   miniBtn: {
     paddingHorizontal: 14,
@@ -690,6 +686,6 @@ const styles = StyleSheet.create({
   miniBtnText: {
     color: COLORS.textPrimary,
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "ManropeBold",
   },
-});
+}));

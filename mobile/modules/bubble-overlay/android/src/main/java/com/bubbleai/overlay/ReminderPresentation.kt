@@ -110,7 +110,7 @@ internal object ReminderPresentation {
     private fun text(label: String, size: Int, color: String) = TextView(ctx).apply {
       text = label
       textSize = size.toFloat()
-      typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      typeface = Typeface.createFromAsset(ctx.assets,"fonts/ManropeSemi.ttf")
       setTextColor(Color.parseColor(color))
       maxLines = 2
       ellipsize = android.text.TextUtils.TruncateAt.END
@@ -123,37 +123,53 @@ internal object ReminderPresentation {
     }
 
     private fun display() {
-      val now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-      val night = now !in 6..18
-      val colors = if (night) intArrayOf(0xff343460.toInt(), 0xff18152f.toInt())
-        else intArrayOf(0xff654458.toInt(), 0xff251e3e.toInt())
       val panel = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(12), dp(18), dp(18))
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+        background = GradientDrawable().apply {
+          setColor(0xfffdfaf1.toInt())
           cornerRadius = dp(24).toFloat()
-          setStroke(dp(1), 0x55ffe6c0)
+          setStroke(dp(1), 0xff15233e.toInt())
         }
         elevation = dp(12).toFloat()
       }
       val header = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
       val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.dueAtMs.takeIf { it > 0 } ?: item.triggerAtMs))
-      val symbol = if (night) "☾" else "☀"
-      header.addView(text("$symbol   ${item.title}  ·  $time", 14, "#FFDAAB"), LinearLayout.LayoutParams(0, -2, 1f))
-      header.addView(text("×", 23, "#FFEDC3").apply {
+      header.addView(text("Bubble AI", 17, "#15233E").apply {
+        setCompoundDrawablesWithIntrinsicBounds(R.drawable.bubble_imprint, 0, 0, 0)
+        compoundDrawablePadding = dp(6)
+      }, LinearLayout.LayoutParams(0, -2, 1f))
+      header.addView(text("×", 23, "#15233E").apply {
         gravity = Gravity.CENTER
         contentDescription = prefs.tr("Dismiss", "बंद करें", "बंद करा")
         setOnClickListener { action(TaskReminderReceiver.ACTION_DISMISS) }
       }, LinearLayout.LayoutParams(dp(44), dp(44)))
       panel.addView(header)
-      panel.addView(text(item.body, 20, "#FFF8EF").apply { setPadding(0, 0, 0, dp(16)) })
+      val copy = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text("${item.title}  ·  $time", 12, "#555C6B"))
+        addView(text(item.body, 23, "#15233E").apply {
+          typeface = Typeface.createFromAsset(ctx.assets, "fonts/Gelasio.ttf")
+        })
+      }
+      val row = LinearLayout(ctx).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(6), 0, dp(16))
+        addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(android.widget.ImageView(ctx).apply {
+          setImageResource(R.drawable.bubble_flowers)
+          rotation = -9f
+          animate().rotation(0f).setDuration(470).start()
+        }, LinearLayout.LayoutParams(dp(85), dp(85)))
+      }
+      panel.addView(row)
       val buttons = LinearLayout(ctx)
       fun button(title: String, primary: Boolean = false, onTap: () -> Unit) {
-        val view = text(title, 13, if (primary) "#18152F" else "#FFF8EF").apply {
+        val view = text(title, 13, if (primary) "#FFF9EA" else "#15233E").apply {
           gravity = Gravity.CENTER
           background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (primary) "#FFEDC3" else "#49435F"))
-            cornerRadius = dp(16).toFloat()
+            setColor(Color.parseColor(if (primary) "#15233E" else "#F6ECD9"))
+            cornerRadius = dp(24).toFloat()
           }
           setOnClickListener { onTap() }
         }
@@ -184,8 +200,7 @@ internal object ReminderPresentation {
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE,
         PixelFormat.TRANSLUCENT).apply {
-          gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-          y = dp(96)
+          gravity = Gravity.CENTER
         }
       card = panel
       panel.alpha = 0f

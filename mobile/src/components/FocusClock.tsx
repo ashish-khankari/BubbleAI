@@ -1,7 +1,11 @@
+import {paperStyles} from "./usePaper";
 import React, {useEffect, useState} from "react";
 import {AppState, Pressable, StyleSheet, Text, Vibration, View} from "react-native";
-import Animated, {useAnimatedStyle, useSharedValue, withTiming} from "react-native-reanimated";
-import {COLORS as c} from "../constants/theme";
+import Animated,{useAnimatedProps,useSharedValue,withTiming} from "react-native-reanimated";
+import Svg,{Circle} from "react-native-svg";
+const Arc=Animated.createAnimatedComponent(Circle);
+const circumference=2*Math.PI*99;
+
 import {useApp} from "../context/AppContext";
 
 const labels = {
@@ -11,6 +15,7 @@ const labels = {
 };
 
 export function FocusClock() {
+  const [c, s] = useStyles();
   const {uiLocale} = useApp();
   const [minutes, setMinutes] = useState(25);
   const [seconds, setSeconds] = useState(1500);
@@ -19,7 +24,7 @@ export function FocusClock() {
   const running = deadline !== null;
   const full = minutes * 60;
   const fraction = useSharedValue(0);
-  const fill = useAnimatedStyle(() => ({ width: (100 * fraction.value + "%") as `${number}%` }));
+  const fill=useAnimatedProps(()=>({strokeDashoffset:(1-fraction.value)*circumference}));
 
   useEffect(() => {
     fraction.value = withTiming(1 - seconds / full, {duration: 300});
@@ -69,12 +74,19 @@ export function FocusClock() {
             <Text style={[s.label,minutes === n && s.ink]}>{n} {unit}</Text>
           </Pressable>)}
       </View>
-      <Text adjustsFontSizeToFit numberOfLines={1} style={s.clock}>
+      <View style={s.track} accessible accessibilityRole="progressbar" accessibilityValue={{min:0,max:full,now:full-seconds}}>
+        <Svg width={210} height={210} style={StyleSheet.absoluteFill}>
+          <Circle cx={105} cy={105} r={99} fill="none" stroke={c.accentSoft} strokeWidth={10}/>
+          <Arc cx={105} cy={105} r={99} fill="none" stroke="#E64D1E" strokeWidth={10}
+            strokeDasharray={[circumference,circumference]} animatedProps={fill} transform="rotate(-90 105 105)"/>
+        </Svg>
+        <Text style={{color:c.textMuted,fontFamily:"ManropeBold",fontSize:11,letterSpacing:1,textTransform:"uppercase"}}>
+          {running?{en:"Focusing",hi:"ध्यान",mr:"लक्ष"}[uiLocale]:seconds===full?{en:"Ready",hi:"तैयार",mr:"तयार"}[uiLocale]:seconds?resume:done}
+        </Text>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={s.clock}>
         {String(Math.floor(seconds / 60)).padStart(2,"0")}:{String(seconds % 60).padStart(2,"0")}
       </Text>
-      {!seconds && <Text accessibilityLiveRegion="polite" style={s.label}>{done}</Text>}
-      <View style={s.track} accessible accessibilityRole="progressbar" accessibilityValue={{min:0,max:full,now:full-seconds}}>
-        <Animated.View style={[s.fill,fill]} />
+
       </View>
       <View style={s.controls}>
         <Pressable accessibilityRole="button" onPress={toggle} style={({pressed}) => [s.start, pressed && {opacity:0.8}]}>
@@ -88,19 +100,17 @@ export function FocusClock() {
   );
 }
 
-const s = StyleSheet.create({
+const useStyles = paperStyles(c => StyleSheet.create({
   scene:{paddingVertical:14,marginBottom:16},
   presets:{flexDirection:"row",gap:8,justifyContent:"center",flexWrap:"wrap"},
-  preset:{paddingHorizontal:10,minHeight:40,justifyContent:"center",backgroundColor:c.surface,borderRadius:22},
+  preset:{paddingHorizontal:10,minHeight:40,justifyContent:"center",borderWidth:1,borderColor:c.borderStrong,borderRadius:22},
   selected:{backgroundColor:c.accent},
-  label:{color:c.textPrimary,fontSize:14,fontWeight:"700"},
+  label:{color:c.textPrimary,fontSize:14,fontFamily: "ManropeBold"},
   ink:{color:c.onAccent},
-  clock:{color:c.textPrimary,fontSize:85,fontWeight:"600",letterSpacing:-2.5,fontVariant:["tabular-nums"],textAlign:"center",marginVertical:10},
-  track:{height:5, borderRadius:4, backgroundColor:"#0D10277D",marginBottom:18,marginTop:6},
-  fill:{height:5, borderRadius:4,backgroundColor:c.success},
-  controls:{flexDirection:"row",gap:10},
+  clock:{color:c.textPrimary,fontSize:51,fontFamily: "ManropeSemi",letterSpacing:-2.5,fontVariant:["tabular-nums"],textAlign:"center",marginVertical:1},
+  track:{alignSelf:"center",height:210,width:210,alignItems:"center",justifyContent:"center",marginVertical:16},
+  controls:{alignSelf:"center",width:"88%",maxWidth:320,flexDirection:"row",gap:10},
   start:{flex:1,backgroundColor:c.accent,minHeight:48,justifyContent:"center",alignItems:"center",borderRadius:24},
   reset:{backgroundColor:c.surface,borderWidth:1,borderColor:c.specular,paddingHorizontal:20,minHeight:48,
     justifyContent:"center",borderRadius:24},
-});
-
+}));
