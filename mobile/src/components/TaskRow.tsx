@@ -1,7 +1,7 @@
 import {DeleteSheet} from "./DeleteSheet";
 import {paperStyles} from "./usePaper";
 import React, { useRef } from "react";
-import { Pressable, StyleSheet, Text, Vibration, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Swipeable } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -76,11 +76,6 @@ export function TaskRow({
       withSpring(1.12, { damping: 12, stiffness: 360 }),
       withSpring(1, { damping: 14, stiffness: 300 })
     );
-    try {
-      Vibration.vibrate(12);
-    } catch {
-      // ignore
-    }
     onToggleComplete(task);
   };
 

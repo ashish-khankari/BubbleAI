@@ -5,12 +5,13 @@ import Animated,{ZoomIn,useReducedMotion} from "react-native-reanimated";
 import Svg,{Path} from "react-native-svg";
 import {BubbleOverlay} from "bubble-overlay";
 import {useApp} from "../context/AppContext";
-import {COLORS as c} from "../constants/theme";
+import {paperStyles} from "./usePaper";
 import {requestNotificationPermission} from "../services/notifications";
 import {requestMicrophonePermission} from "../services/speechRecognition";
 import {WelcomeSky} from "./Welcome";
 
 export function PermissionTour({back,next}:{back:()=>void;next:()=>void}){
+  const [c,s]=useStyles();
   const {permissions,uiLocale,exactAlarmsAllowed,batteryUnrestricted,refreshPermissions,
     requestUnrestrictedBattery,openExactAlarmSettings}=useApp();
   const tr=(en:string,hi:string,mr:string)=>({en,hi,mr})[uiLocale];
@@ -78,7 +79,7 @@ export function PermissionTour({back,next}:{back:()=>void;next:()=>void}){
     </View>
   </SafeAreaView>;
 }
-const s=StyleSheet.create({
+const useStyles=paperStyles(c=>StyleSheet.create({
   root:{flex:1,backgroundColor:c.bg},body:{paddingHorizontal:24,width:"100%",maxWidth:480,alignSelf:"center",flexGrow:1,justifyContent:"center"},
   title:{fontSize:35,fontFamily:"Gelasio",letterSpacing:-1,color:c.textPrimary,marginTop:6},description:{fontFamily: "Manrope", fontSize:15,lineHeight:21,color:c.textSecondary,marginTop:7,marginBottom:14},
   name:{fontFamily: "ManropeSemi",fontSize:16,color:c.textPrimary},sub:{fontFamily: "Manrope", fontSize:13,lineHeight:18,color:c.textSecondary},
@@ -87,4 +88,4 @@ const s=StyleSheet.create({
   foot:{paddingHorizontal:24,paddingTop:12,paddingBottom:8,width:"100%",maxWidth:480,alignSelf:"center"},
   next:{minHeight:54,borderRadius:30,backgroundColor:c.accent,alignItems:"center",justifyContent:"center"},
   cta:{fontSize:17,color:c.bg,fontFamily: "ManropeBold"},
-});
+}));

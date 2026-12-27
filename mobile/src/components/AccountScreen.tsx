@@ -1,17 +1,21 @@
+import {AssistantEntry} from "./AssistantPanel";
+import {usePaperDialog} from "./PaperDialog";
 import {Illustration} from "./LivingSky";
 import React, {useEffect, useRef, useState} from "react";
-import {ActivityIndicator, Alert, Animated as Motion, BackHandler, Image, Keyboard, Linking, Pressable,
+import {Animated as Motion, BackHandler, Image, Keyboard, Linking, Pressable,
   ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
-import {useRouter} from "expo-router";
+import {useNavigation, useRouter} from "expo-router";
+import {CommonActions, useIsFocused} from "@react-navigation/native";
 import Animated, {FadeInDown, useReducedMotion} from "react-native-reanimated";
 import Svg, {Path, Rect} from "react-native-svg";
 import {useApp} from "../context/AppContext";
 import {useAuth} from "../context/AuthContext";
-import {COLORS as c} from "../constants/theme";
+import {paperStyles} from "./usePaper";
 import {usernameAddress, validateUsernameForm, validateEmailForm, type PasswordMode, type Result} from "../domain/auth";
 import {accountCopy} from "../i18n/onboarding";
 import {WelcomeSky} from "./Welcome";
+import {Feedback} from "./Feedback";
 import {BackupControls} from "./BackupControls";
 import {useFormKeyboard} from "./useFormKeyboard";
 import {recoverUsername,usernameRecoveryEnabled} from "../services/cloud";
@@ -20,9 +24,10 @@ type Mode = "choose" | PasswordMode;
 type ActionProps = {title:string; press:()=>void; kind?:"google"|"username"|"email"|"link"|"danger"};
 
 function Action({title, press, kind}: ActionProps) {
+  const [c,s]=useStyles();
   const plain = kind==="link" || kind==="danger";
   const method = kind==="email" || kind==="username";
-  const color = kind==="google" ? "#1F1F1F" : kind==="username"?c.bg:method ? c.textPrimary :
+  const color = kind==="google" ? c.textPrimary : kind==="username"?c.bg:method ? c.textPrimary :
     kind==="danger" ? c.danger : plain ? c.accentText : c.bg;
   return <Pressable accessibilityRole="button" onPress={press}
     style={({pressed})=>[s.action,plain?s.plain:kind==="google"?s.google:method?[s.method,kind==="username"&&s.primary]:s.primary,
@@ -41,7 +46,11 @@ function Action({title, press, kind}: ActionProps) {
 }
 
 export function AccountScreen({onBack}: {onBack?:()=>void}) {
+  const showDialog=usePaperDialog();
+  const [c,s]=useStyles();
   const router = useRouter();
+  const navigation = useNavigation();
+  const focused = useIsFocused();
   const {width,height} = useWindowDimensions();
   const small = height<750 || width<365;
   const onboarding = !!onBack;
@@ -80,12 +89,16 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
 
   function back() {
     if (locked.current) return;
-    if (form) switchTo(mode==="reset"?"login":"choose");
+    // After authentication the backup page is the last onboarding step.
+    // Both Back controls should finish it, just like "Open my tasks".
+    if (member && onboarding) void run(()=>enter(false));
+    else if (form) switchTo(mode==="reset"?"login":"choose");
     else if (onBack) onBack();
     else if (router.canGoBack()) router.back();
     else router.replace("/");
   }
   useEffect(() => {
+    if (!focused) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => { back(); return true; });
     return () => sub.remove();
   });
@@ -114,7 +127,7 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
       return;
     }
     await updateSettings({guestRequested:guest, consentAccepted:true, onboardingCompleted:true});
-    router.replace("/");
+    navigation.dispatch(CommonActions.reset({index:0, routes:[{name:"(tabs)"}]}));
   }
 
   async function signedIn(sendVerification=false) {
@@ -162,7 +175,7 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   }
 
   function confirmDeletion() {
-    Alert.alert(tr("deleteAccount"),tr("deleteBody"),[
+    showDialog(tr("deleteAccount"),tr("deleteBody"),[
       {text:t.cancel,style:"cancel"},
       {text:t.delete,style:"destructive",onPress:()=>void run(async()=>{
         if (ok(await signOut(true))) switchTo("choose");
@@ -221,9 +234,10 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
                 if (ok(await perform(auth=>auth.verify()))) setNotice(tr("sent"));
               })}/>
             </>}
+            {!onboarding&&<AssistantEntry page="plan"/>}
             <BackupControls key={user.uid}/>
             {onboarding && <Action title={tr("done")} press={()=>void run(()=>enter(false))}/>}
-            <Action title={tr("logout")} kind="link" press={()=>Alert.alert(tr("logout"),tr("logoutNote"),[
+            <Action title={tr("logout")} kind="link" press={()=>showDialog(tr("logout"),tr("logoutNote"),[
               {text:t.cancel,style:"cancel"},{text:tr("logout"),onPress:()=>void run(async()=>{
                 if(cloud.enabled) await sync("check");
                 if (ok(await signOut())) switchTo("choose");
@@ -284,9 +298,11 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
             {mode!=="reset" && <Action kind="link" title={tr(mode==="register"?"existing":"newAccount")}
               press={()=>switchTo(mode==="register"?"login":"register")}/>}
           </>}
-          {busy && <ActivityIndicator color={c.accent} size="small"/>}
-          {!!(notice||(!form && error)) && <Text accessibilityLiveRegion="polite"
-            style={[s.description,{color:error?c.warning:c.success}]}>{error||notice}</Text>}
+          {busy && <View style={{alignSelf:"center"}} accessibilityState={{busy:true}}><Feedback kind="working"/></View>}
+          {!!(notice||(!form && error)) && <Animated.View entering={reduced?undefined:FadeInDown.duration(180)} style={s.status}>
+            <Feedback kind={error?"error":"success"}/>
+            <Text accessibilityLiveRegion="polite" style={[s.description,{flex:1,textAlign:"left",color:error?c.warning:c.success}]}>{error||notice}</Text>
+          </Animated.View>}
           {user && !onboarding && !form && <Action kind="danger" title={tr("deleteAccount")} press={confirmDeletion}/>}
         </View>
         {!member && (onboarding || form) && <View style={s.legal}>
@@ -308,17 +324,18 @@ export function AccountScreen({onBack}: {onBack?:()=>void}) {
   </SafeAreaView>;
 }
 
-const s=StyleSheet.create({
+const useStyles=paperStyles(c=>StyleSheet.create({
   safe:{flex:1,backgroundColor:c.bg},
   sticky:{paddingVertical:8,paddingHorizontal:24,alignSelf:"center",width:"100%",maxWidth:476},
   content:{flexGrow:1,justifyContent:"flex-start",gap:22,paddingTop:26,paddingBottom:20,paddingHorizontal:24,
     width:"100%",maxWidth:476,alignSelf:"center"},
   heading:{gap:9},
+  status:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:6},
   title:{fontSize:36,fontFamily:"Gelasio",color:c.textPrimary,textAlign:"center"},
   description:{fontFamily: "Manrope", fontSize:15,lineHeight:22,color:c.textSecondary,textAlign:"center"},
   success:{fontFamily: "Manrope", fontSize:14,textAlign:"center",color:c.success},
   options:{gap:10},
-  action:{minHeight:55,paddingHorizontal:15,borderRadius:30,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:10},
+  action:{minHeight:54,paddingHorizontal:15,borderRadius:30,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:10},
   label:{textAlign:"center",flexShrink:1},
   primary:{backgroundColor:c.accent},
   google:{backgroundColor:c.surface,borderColor:c.borderStrong,borderWidth:1},
@@ -327,9 +344,9 @@ const s=StyleSheet.create({
   method:{borderColor:c.borderStrong,borderWidth:1,gap:7,paddingHorizontal:8,paddingVertical:8},
   hint:{fontFamily: "Manrope", fontSize:13,lineHeight:18,color:c.textMuted,paddingHorizontal:4},
   plain:{minHeight:48},
-  fieldName:{color:c.textSecondary,fontSize:14,paddingLeft:4,fontFamily: "Manrope"},
-  field:{minHeight:55,borderRadius:12,borderWidth:1,borderColor:c.borderStrong,backgroundColor:c.surface,color:c.textPrimary,fontFamily: "Manrope", fontSize:16,paddingHorizontal:16},
-  pass:{borderWidth:1,borderColor:c.borderStrong,borderRadius:12,backgroundColor:c.surface,flexDirection:"row",alignItems:"center"},
+  fieldName:{color:c.textSecondary,fontSize:14,paddingLeft:4,fontFamily:"ManropeSemi"},
+  field:{minHeight:54,borderRadius:16,borderWidth:1,borderColor:c.borderStrong,backgroundColor:c.surface,color:c.textPrimary,fontFamily: "Manrope", fontSize:16,paddingHorizontal:16},
+  pass:{borderWidth:1,borderColor:c.borderStrong,borderRadius:16,backgroundColor:c.surface,flexDirection:"row",alignItems:"center"},
   show:{minHeight:48,paddingHorizontal:16,justifyContent:"center"},
   forgot:{minHeight:44,alignSelf:"flex-end",justifyContent:"center",paddingHorizontal:5},
   legal:{gap:6},
@@ -337,4 +354,4 @@ const s=StyleSheet.create({
   links:{flexDirection:"row",justifyContent:"center",flexWrap:"wrap",columnGap:19},
   link:{minHeight:44,justifyContent:"center"},
   linkText:{fontFamily: "Manrope", fontSize:13,color:c.accent,textDecorationLine:"underline"},
-});
+}));

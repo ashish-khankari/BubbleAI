@@ -23,6 +23,7 @@ import org.json.JSONObject
 
 /** Shared by the Expo mic and the standalone overlay process. No audio files,
  * recognition service, deferred audio uploads or automatic network retries. */
+private class VoiceLimit:Exception()
 class BubbleSpeechController(private val context: Context, private val callbacks: Callbacks,
   private val refreshTasks: ((JSONObject) -> Unit)? = null) {
   interface Callbacks {
@@ -34,7 +35,7 @@ class BubbleSpeechController(private val context: Context, private val callbacks
   }
 
   private val main = Handler(Looper.getMainLooper())
-  private class Session {
+  private class Session(val owner:String) {
     @Volatile var finish = false
     @Volatile var cancelled = false
     @Volatile var connection: HttpsURLConnection? = null
@@ -62,7 +63,7 @@ class BubbleSpeechController(private val context: Context, private val callbacks
 
   fun startListening(language: String) {
     cancel()
-    val session = Session()
+    val session = Session(AssistantBridge.state(context).optString("owner"))
     active = session
     thread(name = "BubbleVoice") {
       fun fail(code: String, message: String) = dispatch(session, true) { callbacks.onError(code, message) }
@@ -81,7 +82,7 @@ class BubbleSpeechController(private val context: Context, private val callbacks
         capture(session, clip)
         if (session.cancelled) return@thread
         if (!clip.hasSpeech) {
-          fail("no_speech", "No clear speech detected. Try again closer to the mic.")
+          fail("no_speech", noSpeechMessage(language))
           return@thread
         }
         processing = true
@@ -92,12 +93,16 @@ class BubbleSpeechController(private val context: Context, private val callbacks
           fail("consent", "AI voice was turned off.")
           return@thread
         }
-        val text = response.optString("transcript", "").trim()
-        if (text.isEmpty() || text.length > 300 || response.optString("intent") == "reject") {
+        val text = (response.opt("transcript") as? String)?.trim().orEmpty()
+        if (text.none { it.isLetterOrDigit() }) {
+          fail("no_speech", noSpeechMessage(language))
+        } else if (text.length > 300 || response.optString("intent") == "reject") {
           fail("unclear", "I couldn't understand a task. Please speak again or type it in Bubble.")
         } else {
           dispatch(session, true) { callbacks.onFinalTranscript(text, response.toString()) }
         }
+      } catch (_: VoiceLimit) {
+        fail("limit","AI voice allowance used. Use Basic voice or type instead.")
       } catch (_: Exception) {
         if (processing) fail("network", "AI voice unavailable. Check your connection and try again. No recording was saved.")
         else fail("mic", "Microphone unavailable. Close any other recording and try again.")
@@ -107,6 +112,12 @@ class BubbleSpeechController(private val context: Context, private val callbacks
         session.connection = null
       }
     }
+  }
+
+  private fun noSpeechMessage(language: String) = when (language.substringBefore('-')) {
+    "hi" -> "आवाज़ नहीं मिली — माइक दबाकर फिर बोलें।"
+    "mr" -> "आवाज आला नाही — माइक दाबून पुन्हा बोला."
+    else -> "Didn't hear anything — tap the mic and speak."
   }
 
   @android.annotation.SuppressLint("MissingPermission")
@@ -174,16 +185,22 @@ class BubbleSpeechController(private val context: Context, private val callbacks
     conn.useCaches = false
     conn.setRequestProperty("Content-Type", "application/json")
     conn.setRequestProperty("X-Install-Id", config.getString("installId"))
+    check(AssistantBridge.state(context).getString("owner")==session.owner)
+    AssistantBridge.authorize(context,conn)
     // Android JSON may escape forward slashes in base64 and inflate the payload.
     val bytes = body.toString().replace("\\/", "/").toByteArray()
     conn.setFixedLengthStreamingMode(bytes.size)
     try {
-      check(!session.cancelled && VoiceSettings.read(context)?.getString("endpoint") == endpoint)
+      check(!session.cancelled && AssistantBridge.state(context).getString("owner")==session.owner && VoiceSettings.read(context)?.getString("endpoint") == endpoint)
       conn.outputStream.use { out ->
         check(!session.cancelled)
         out.write(bytes)
       }
     } finally { bytes.fill(0) }
+    val status=conn.responseCode
+    runCatching{AssistantBridge.received(context,session.owner,conn)}
+    check(AssistantBridge.state(context).getString("owner")==session.owner)
+    if(status==429)throw VoiceLimit()
     check(conn.responseCode == 200)
     return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
   }

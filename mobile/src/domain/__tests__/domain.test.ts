@@ -30,7 +30,24 @@ import {
 } from "../transcriptNormalizer";
 import type { Task } from "../../types";
 import {dailyDeck} from "../dailyDeck";
-import {moonPath, skyAt, skyCoordinates} from "../sky";
+import {moonPath, paperTimes, skyAt, skyCoordinates} from "../sky";
+
+test("floating cards follow the app's twilight colours while the app is closed",()=>{
+  for(const location of ["Pune","-33.9,151.2","80,0"]) {
+    const now=new Date("2026-06-18T05:45:00+05:30");
+    const [start,initial,...changes]=paperTimes(now,location);
+    assert.equal(start,+now);
+    assert.equal(changes.pop(),start+14*86400000);
+    assert.equal(changes.length,location==="80,0"?0:28);
+    let night=Boolean(initial);
+    assert.equal(night,skyAt(now,location).night);
+    for(const change of changes) {
+      assert.equal(skyAt(new Date(change-1100),location).night,night);
+      night=!night;
+      assert.equal(skyAt(new Date(change),location).night,night);
+    }
+  }
+});
 import {reminderExamples} from "../../i18n/onboarding";
 import {displayAccount,shouldCreateGuest,usernameAddress,validateEmailForm,validateUsernameForm} from "../auth";
 import {accountCopy} from "../../i18n/onboarding";
@@ -907,12 +924,53 @@ test("Plan selection requires a signed-in account and binds Premium to its owner
   assert.equal(tierFor(member,null),"free");
 });
 
-test("The plan comparison matches automatic backup and the planned Premium sync feature",()=>{
+test("The plan comparison matches backup and the active AI allowances",()=>{
   assert.deepEqual(tiers.map(t=>planFeatures[t].automaticBackup),[false,true,true]);
   assert.deepEqual(tiers.map(t=>planFeatures[t].plannedLiveSync),[false,false,true]);
   for(const locale of ["en","hi","mr"] as const){
     const rows=planCopy(locale).table;
-    assert.deepEqual(rows[4].slice(1),["—","✓","✓"]);
-    assert.deepEqual(rows[5].slice(1),["—","—","✓"]);
+    assert.deepEqual(rows[5].slice(1),["—","✓","✓"]);
+    assert.deepEqual(rows[0].slice(2),["—","200"]);
+    assert.deepEqual(rows[1].slice(1),["—","—","30"]);
+    assert.deepEqual(rows[2].slice(1),["—","—","20"]);
+    assert.deepEqual(rows[6].slice(1),["—","—","✓"]);
   }
+});
+
+import {alerts,defaults,day,effective,followTimes,freeSlots,matchesPreview,flexible,type Access} from "../assistant";
+
+test("Trial expiry removes new AI access, preserves approved local checks and skips moved tasks",()=>{
+  const now=new Date(2026,7,3,10,15).getTime();
+  const remaining={voice:7,follow:5,image:3,memory:5,brief:7,move:3,text:7};
+  const a:Access={role:"trial",eligible:false,now,end:now+7*day,reset:now+day,counts:remaining,remaining};
+  const task=makeTask({});
+  const p={...defaults(),morning:true,trialAlert:true,checks:[{id:task.id,due:null,times:[now+8*day],question:"Done?"}]};
+  assert.equal(alerts(p,a,[task],now,"mr").filter(x=>x.tool==="plan").length,1);
+  assert.equal(alerts(p,a,[task],now,"hi").filter(x=>x.tool==="brief").length,7);
+  const expired=effective(a,a.end);
+  assert.equal(expired?.role,"free");assert.equal(expired?.remaining.image,0);
+  assert.deepEqual(alerts(p,expired,[task],a.end,"en").map(x=>x.tool),["follow"]);
+  assert.equal(alerts(p,expired,[{...task,status:"completed"}],a.end,"en").length,0);
+  assert.equal(alerts(p,expired,[{...task,due:"moved"}],a.end,"en").length,0);
+  const checks=followTimes(+new Date(2026,7,2,23,0),3);
+  assert.deepEqual(checks.map(t=>new Date(t).getHours()),[8,8,8]);
+  assert.equal(new Set(checks).size,3);
+});
+
+test("Preview protects scheduled commitments and refuses stale, overlapping or duplicate moves",()=>{
+  const now=Date.parse("2026-01-31T19:00:00+05:30");
+  const task=makeTask({due:"2026-01-31T08:00:00+05:30"});
+  const fixed=makeTask({id:"fixed",due:"2026-02-01T08:00:00+05:30"});
+  const slots=freeSlots([task,fixed],now,"Asia/Kolkata",4,20);
+  assert.equal(slots[0],"2026-01-31T19:30:00+05:30");
+  assert.equal(slots[1],"2026-02-01T08:30:00+05:30");
+  const change={id:task.id,time:slots[0],version:task.updatedAt};
+  assert.ok(matchesPreview([task,fixed],[change],now));
+  assert.ok(!matchesPreview([task,fixed],[change,change],now));
+  assert.ok(!matchesPreview([task,fixed],[{...change,time:fixed.due!}],now));
+  assert.ok(!matchesPreview([{...task,updatedAt:"changed"}],[change],now));
+  assert.ok(!flexible({...task,category:"bills"},now));
+  assert.ok(!flexible({...task,recurrence:"daily"},now));
+  assert.ok(!flexible({...task,priority:"high"},now));
+  assert.ok(!flexible({...task,title:"Exam deadline"},now));
 });

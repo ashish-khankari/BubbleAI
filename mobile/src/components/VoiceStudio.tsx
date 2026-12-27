@@ -1,7 +1,10 @@
+import {useAssistant} from "../context/AssistantContext";
+import {Feedback} from "./Feedback";
+import {PaperSheet} from "./PaperSheet";
 import {paperStyles} from "./usePaper";
 import React, { useState } from "react";
 import {
-  KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet,
+  Pressable, ScrollView, StyleSheet,
   Text, TextInput, View,
 } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -73,6 +76,8 @@ export function VoicePalette() {
 export function VoiceStudio({initial, close}: {initial: string; close: () => void}) {
   const [c, s] = useStyles();
   const { settings, uiLocale, t, handleSpokenTranscript } = useApp();
+  const assistant=useAssistant();
+  const basic=assistant.failed||!assistant.access?.remaining.text;
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -80,6 +85,7 @@ export function VoiceStudio({initial, close}: {initial: string; close: () => voi
   const example = modes.find(([code]) => code === settings.language)?.[2] ?? modes[0][2];
   const review = async () => {
     if (busy || !value.trim()) return;
+    if(basic){close();assistant.open("basic",value);return}
     setBusy(true);
     try {
       await handleSpokenTranscript(value.trim(), "in_app", Date.now(), true);
@@ -91,12 +97,10 @@ export function VoiceStudio({initial, close}: {initial: string; close: () => voi
   };
 
   return (
-    <Modal transparent animationType="slide" visible onRequestClose={() => !busy && close()}>
-      <KeyboardAvoidingView behavior="padding" style={s.scrim}>
-        <View style={s.panel}>
+    <PaperSheet keyboard close={() => !busy && close()}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap: 16}}>
             <View style={s.row}>
-              <Text style={[s.heading, {fontSize: 25,fontFamily:"Gelasio"}]}>{copy[2]}</Text>
+              <Text style={[s.heading, {fontSize: 26,fontFamily:"Gelasio"}]}>{copy[2]}</Text>
               <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={t.cancel} onPress={close} style={s.close}>
                 <AppIcon name="close" size={21} color={c.textPrimary} />
               </Pressable>
@@ -110,17 +114,17 @@ export function VoiceStudio({initial, close}: {initial: string; close: () => voi
                 <Text style={s.linkText}>{copy[7]}</Text>
               </Pressable>
             ) : (
-              <Text style={s.caption}>{copy[3]}</Text>
+              <Text style={s.caption}>{basic?{en:"Check the time in Basic voice.",hi:"बेसिक वॉइस में समय जाँचें।",mr:"बेसिक व्हॉइसमध्ये वेळ तपासा."}[uiLocale]:copy[3]}</Text>
             )}
-            {failed && <Text style={{color: c.danger}}>{copy[5]}</Text>}
+            {failed && <Animated.View entering={FadeInDown.duration(180)} style={s.row}>
+              <Feedback kind="error"/><Text accessibilityLiveRegion="polite" style={[s.caption,{color:c.danger,flex:1}]}>{copy[5]}</Text>
+            </Animated.View>}
             <Pressable accessibilityRole="button" disabled={busy || !value.trim()} onPress={review}
-              style={[s.button, (!value.trim() || busy) && {opacity: 0.45}]}>
-              <Text style={s.buttonText}>{busy ? "…" : copy[4]}</Text>
+              style={[s.button, !value.trim() && {opacity: 0.45}]}>
+              {busy ? <Feedback kind="working"/> : <Text style={s.buttonText}>{copy[4]}</Text>}
             </Pressable>
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </PaperSheet>
   );
 }
 
@@ -136,11 +140,9 @@ const useStyles = paperStyles(c => StyleSheet.create({
   mode: {flex: 1, alignItems: "center", justifyContent: "center", minHeight: 48, backgroundColor: c.surfaceElevated, borderRadius: 16},
   active: {backgroundColor: c.accent},
   modeText: {color: c.textPrimary, fontSize: 14, fontFamily: "ManropeSemi"},
-  scrim: {flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.66)"},
-  panel: {maxHeight: "92%", borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: c.surface, padding: 22, paddingBottom: 32},
   close: {width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: c.surfaceHigh},
   input: {fontFamily: "Manrope", fontSize: 21, lineHeight: 32, color: c.textPrimary, minHeight: 116, textAlignVertical: "top", backgroundColor: c.bg, borderRadius: 20, padding: 16},
   caption: {color: c.textSecondary, fontSize: 13, fontFamily: "ManropeSemi"},
-  button: {minHeight: 54, alignItems: "center", justifyContent: "center", backgroundColor: c.accent, borderRadius: 18},
+  button: {minHeight: 54, alignItems: "center", justifyContent: "center", backgroundColor: c.accent, borderRadius: 27},
   buttonText: {color: c.onAccent, fontFamily: "ManropeBold", fontSize: 16},
 }));

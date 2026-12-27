@@ -27,6 +27,9 @@ class BubbleOverlayModule : Module() {
       ?: throw IllegalStateException("React context unavailable")
 
   private var voice: BubbleSpeechController? = null
+  private var basic: DeviceVoice? = null
+  private var reader: android.speech.tts.TextToSpeech? = null
+  private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
   private fun createVoiceController() = BubbleSpeechController(
     reactContext.applicationContext, object : BubbleSpeechController.Callbacks {
@@ -143,7 +146,9 @@ class BubbleOverlayModule : Module() {
     }
 
     // Restore before JS boot, permission checks and the reminder resync loop finish.
+    OnActivityEntersBackground { AssistantReceiver.visible=false }
     OnActivityEntersForeground {
+      AssistantReceiver.visible=true
       val ctx = appContext.reactContext
       if (ctx != null && BubbleOverlayState.isEnabled(ctx) &&
           BubbleOverlayState.isVisiblePref(ctx) && Settings.canDrawOverlays(ctx)) {
@@ -156,10 +161,57 @@ class BubbleOverlayModule : Module() {
     }
 
     OnDestroy {
+      AssistantReceiver.visible=false
+      main.post { basic?.cancel();reader?.shutdown() }
       voice?.cancel()
       unregisterBridgeReceiver()
     }
 
+    AsyncFunction("profile") { json: String -> AssistantReceiver.sync(reactContext,json) }
+    AsyncFunction("takeVoice") { tool:String ->
+      val ctx=reactContext
+      val state=AssistantBridge.state(ctx)
+      val value=ctx.contentResolver.call(android.net.Uri.parse("content://"+ctx.packageName+".voiceidentity"),"take",state.optString("owner"),null)
+      if(value?.getString("tool")==tool)value.getString("text") else null
+    }
+    AsyncFunction("takeShare") { AssistantBridge.take(reactContext) }
+    AsyncFunction("dictate") { language:String, promise:expo.modules.kotlin.Promise ->
+      val ctx=reactContext
+      main.post {
+        basic?.cancel()
+        basic=DeviceVoice(ctx).also { recorder-> recorder.start(language){promise.resolve(it)} }
+      }
+      Unit
+    }
+    Function("stopDictation") { main.post { basic?.cancel() }; Unit }
+    AsyncFunction("speakBrief") { text:String, locale:String, promise:expo.modules.kotlin.Promise ->
+      val ctx=reactContext
+      main.post {
+        reader?.shutdown()
+        if(text.isBlank()){reader=null;promise.resolve(false)}
+        else {
+          var engine: android.speech.tts.TextToSpeech?=null
+          engine=android.speech.tts.TextToSpeech(ctx) { status ->
+            val active=engine
+            val ok=active!=null && reader===active && status==0 &&
+              active.setLanguage(java.util.Locale.forLanguageTag(locale))>=0 &&
+              active.speak(text,0,null,"briefing")==0
+            promise.resolve(ok)
+          }
+          reader=engine
+        }
+      }
+      Unit
+    }
+    Function("feedback") { confirm: Boolean ->
+      appContext.currentActivity?.let { activity ->
+        activity.runOnUiThread { activity.window.decorView.paperFeedback(confirm) }
+      }
+      Unit
+    }
+    AsyncFunction("setPaperTimes") { times: List<Double> ->
+      OverlayPaper.save(reactContext, times)
+    }
     AsyncFunction("voiceEnabled") { VoiceSettings.read(reactContext) != null }
 
     AsyncFunction("configureVoice") { json: String ->

@@ -20,6 +20,33 @@ export function skyCoordinates(setting: string | undefined, date: Date): [number
 
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 const deg = 180/Math.PI;
+const twilight = -3;
+
+// An offline colour schedule for the floating cards. The first pair is the
+// starting instant and its colour, followed by transitions and an expiry.
+export function paperTimes(now: Date, location?: string): number[] {
+  const [lat,lon]=skyCoordinates(location,now);
+  const start=now.getTime(), day=86400000, end=start+day*14;
+  // Use the same altitude calculation as skyAt, including when the app
+  // opens a few seconds before a colour change.
+  const nightAt=(ms:number)=>getPosition(new Date(ms),lat,lon).altitude*deg < twilight;
+  let night=nightAt(start);
+  const times=[start,Number(night)];
+  const hour=3600000;
+  for(let sample=start+hour;sample<=end;sample+=hour) {
+    const next=nightAt(sample);
+    if(next===night) continue;
+    let left=sample-hour, right=sample;
+    while(right-left>1000) {
+      const middle=Math.floor((left+right)/2);
+      if(nightAt(middle)===night) left=middle;
+      else right=middle;
+    }
+    times.push(right);
+    night=next;
+  }
+  return [...times,end];
+}
 
 // Project the eastern sky to the left and the western sky to the right.
 // SunCalc azimuth starts at south and increases toward the west.
@@ -66,7 +93,7 @@ export function skyAt(date: Date, location?: string) {
   const [lo,a] = stops[index-1], [hi,b] = stops[index];
   const t = clamp((sun.elevation-lo)/(hi-lo));
   const colors = a.map((c,i)=>mix(c,b[i],t));
-  const night = sun.elevation < -3;
+  const night = sun.elevation < twilight;
   return {sun, moon, colors, night, stars:clamp((-sun.elevation-2)/8),
     ink:night ? "#FFF3D8" : "#15233E"};
 }

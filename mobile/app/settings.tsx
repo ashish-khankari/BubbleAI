@@ -1,16 +1,17 @@
+import {AssistantEntry} from "../src/components/AssistantPanel";
+import {usePaperDialog} from "../src/components/PaperDialog";
 import {paperStyles} from "../src/components/usePaper";
 import { ReminderSettings } from "../src/components/ReminderSettings";
 import { voiceCopy } from "../src/services/speechRecognition";
 import { SkySettings } from "../src/components/SkySettings";
 import React, {useState} from "react";
 import {useFocusEffect} from "@react-navigation/native";
+import Animated,{FadeInDown,useReducedMotion} from "react-native-reanimated";
 import {BackHandler} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
 import {
-  Alert,
   Linking,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -44,6 +45,7 @@ const VOICE_LANGUAGES: Array<{ code: LanguageMode; label: string; sub: string }>
 const LEAD_OPTIONS = [0, 10, 15, 30, 60] as const;
 
 export default function SettingsScreen() {
+  const showDialog=usePaperDialog();
   const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
@@ -82,7 +84,7 @@ export default function SettingsScreen() {
       setTestSent(true);
       setTimeout(() => setTestSent(false), 5500);
     } else {
-      Alert.alert(
+      showDialog(
         t.secReminders,
         "Enable notification permission in Android settings to receive task alerts."
       );
@@ -120,7 +122,7 @@ export default function SettingsScreen() {
   };
 
   const handleDeleteAllData = () => {
-    Alert.alert(
+    showDialog(
       account("clear"),
       account("clearBody"),
       [
@@ -133,7 +135,7 @@ export default function SettingsScreen() {
               if (user && await signOut() !== "ok") throw new Error("Sign out failed");
               await deleteAllUserData();
               router.replace("/onboarding");
-            } catch { Alert.alert(account("failed")); }
+            } catch { showDialog(account("failed")); }
           },
         },
       ]
@@ -147,6 +149,7 @@ export default function SettingsScreen() {
     {title:t.secReminders,icon:"notifications-outline"},
     {title:t.secDiagnostics,icon:"pulse-outline"},
   ] as const;
+  const reduced=useReducedMotion();
   const [page,setPage]=useState<number|null>(null);
   useFocusEffect(React.useCallback(()=>{
     if(page===null) return;
@@ -157,11 +160,13 @@ export default function SettingsScreen() {
     <SafeAreaView style={styles.safe} edges={["left","right","bottom"]}>
       <SkyHeader title={page===null?t.settingsTitle:sections[page].title}
         back={() => page===null?router.back():setPage(null)}/>
-      <ScrollView key={page??"main"}
+      <Animated.ScrollView key={page??"main"} entering={reduced?undefined:FadeInDown.duration(210)}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         {page===null && <>
+        <AssistantEntry/>
+        <AssistantEntry page="privacy"/>
         <Pressable accessibilityRole="button" onPress={()=>router.push("/account")}
           style={({pressed})=>[styles.group,styles.row,{marginBottom:14,opacity:pressed ? .75 : 1}]}>
           <View style={styles.avatar}>
@@ -210,9 +215,8 @@ export default function SettingsScreen() {
               value={bubbleRunning}
               onValueChange={(next) => {
                 void (async () => {
-                  if (next && !voiceEnabled && !await setVoiceEnabled(true)) return;
                   await setBubbleEnabled(next);
-                })().catch(() => Alert.alert(voiceCopy[uiLocale].unavailable));
+                })().catch(() => showDialog(voiceCopy[uiLocale].unavailable));
               }}
               trackColor={{ false: COLORS.surfaceElevated, true: COLORS.accent }}
               thumbColor={COLORS.textPrimary}
@@ -426,7 +430,7 @@ export default function SettingsScreen() {
             <Switch accessibilityLabel={voiceCopy[uiLocale].title}
               value={voiceEnabled} disabled={aiUnconfigured}
               onValueChange={enabled => {
-                setVoiceEnabled(enabled).catch(() => Alert.alert(voiceCopy[uiLocale].unavailable));
+                setVoiceEnabled(enabled).catch(() => showDialog(voiceCopy[uiLocale].unavailable));
               }}/>
           </View>
         </View>
@@ -555,7 +559,7 @@ export default function SettingsScreen() {
           <Text style={styles.dangerText}>{account("clear")}</Text>
         </Pressable>
         </>}
-      </ScrollView>
+      </Animated.ScrollView>
     </SafeAreaView>
   );
 }

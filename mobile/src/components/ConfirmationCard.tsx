@@ -1,6 +1,7 @@
 import {paperStyles} from "./usePaper";
 import React, { useEffect, useRef } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import type { PendingConfirmation, AlertMode } from "../types";
 import {ModePicker,modeLabels} from "./ReminderSettings";
 import {resolvedMode} from "../domain/alerts";
@@ -37,6 +38,7 @@ export function ConfirmationCard({
   const save = useRef(onSaveNow);
   save.current = onSaveNow;
   const progress = useRef(new Animated.Value(1)).current;
+  const reduced = useReducedMotion();
   const { response } = pending;
 
   const isClarify =
@@ -54,9 +56,10 @@ export function ConfirmationCard({
     const anim = Animated.timing(progress, {
       toValue: 0,
       duration: autoSaveMs,
-      useNativeDriver: false,
+      easing: Easing.linear,
+      useNativeDriver: true,
     });
-    anim.start();
+    if (!reduced) anim.start();
 
     const timer = setTimeout(() => {
       if (!paused.current) save.current(pending.id);
@@ -68,11 +71,6 @@ export function ConfirmationCard({
     };
   }, [pending.id, progress, shouldAutoSave, autoSaveMs]);
 
-  const widthInterpolated = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0%", "100%"],
-  });
-
   return (
     <View
       style={styles.card}
@@ -82,7 +80,7 @@ export function ConfirmationCard({
       {shouldAutoSave && (
         <View style={styles.progressTrack}>
           <Animated.View
-            style={[styles.progressFill, { width: widthInterpolated }]}
+            style={[styles.progressFill, { transform: [{scaleX: progress}] }]}
           />
         </View>
       )}
@@ -276,7 +274,7 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.specular,
     overflow: "hidden",
-    elevation: 14,
+    elevation: 8,
   },
   progressTrack: {
     height: 3,
@@ -284,7 +282,8 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   },
   progressFill: {
     height: "100%",
-    backgroundColor: COLORS.accent,
+    transformOrigin: "left center",
+    backgroundColor: COLORS.accentText,
   },
   inner: {
     padding: SPACING.lg,
@@ -292,8 +291,9 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   kicker: {
     color: COLORS.accentText,
     fontSize: 12,
-    fontFamily: "ManropeSemi",
-    marginBottom: 6,
+    fontFamily: "ManropeBold",
+    lineHeight: 18,
+    marginBottom: 8,
   },
   section: {
     marginBottom: 8,

@@ -263,12 +263,14 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
       }
 
       let transcript: string | undefined;
+      let assistant:unknown;
       if (req.audioRequest) {
         const spoken = (llmResult.data as { transcript?: unknown } | null)?.transcript;
         if (typeof spoken !== "string") {
           lastErrorCode = "missing_transcript";
           break;
         }
+        assistant=(llmResult.data as {assistant?:unknown}).assistant;
         transcript = spoken.trim();
         const rejection = runServerPreGuardrails(transcript);
         if (rejection) return respond(200, "speech_rejected", { ...rejection }, undefined, "reject");
@@ -283,6 +285,9 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
 
       if (validated.ok) {
         const result = validated.data;
+        if(transcript&&result.intent==="reject"&&result.reject_reason==="not_a_task"&&typeof assistant==="string"&&["memory","move","brief","follow"].includes(assistant)){
+          return respond(200,"tool_review",{intent:"assistant",assistant,transcript});
+        }
         if (parseReq.purpose === "due_only" && result.intent !== "reject" &&
             (result.intent !== "create_task" || result.tasks.length !== 1 || !result.tasks[0].due)) {
           lastErrorCode = "invalid_time_expression";
@@ -291,7 +296,8 @@ export function createCoreHandler(deps: CoreHandlerDeps) {
         return respond(
           200,
           attempt === 0 ? "ok" : "ok_after_retry",
-          { ...validated.data, ...(transcript ? { transcript } : {}) },
+          { ...validated.data, ...(transcript ? { transcript } : {}),
+            ...(transcript&&assistant==="after_save"&&result.intent==="create_task"&&result.tasks.length===1?{followUp:true}:{}) },
           undefined,
           validated.data.intent
         );

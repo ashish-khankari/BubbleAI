@@ -14,13 +14,13 @@ module.exports = ({ config }) => ({
   name: "Bubble AI",
   slug: "bubble-ai",
   owner: "ashishkhankari",
-  version: "0.2.6",
+  version: "0.2.9",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "bubbleai",
   userInterfaceStyle: "light",
   backgroundColor: "#FDFAF1",
-  androidStatusBar: { backgroundColor: "#FFE5B7", barStyle: "dark-content" },
+  androidStatusBar: { backgroundColor: "#FDFAF1", barStyle: "dark-content" },
   androidNavigationBar: { backgroundColor: "#FDFAF1", barStyle: "dark-content" },
   newArchEnabled: false, // Stable compatibility for custom Kotlin overlay service
   platforms: ["android"],
@@ -29,7 +29,7 @@ module.exports = ({ config }) => ({
     allowBackup: false,
     package: "com.bubbleai.app",
     googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
-    versionCode: 11,
+    versionCode: 14,
     blockedPermissions: [
       "android.permission.ACCESS_FINE_LOCATION",
       "android.permission.ACTIVITY_RECOGNITION",
@@ -39,8 +39,9 @@ module.exports = ({ config }) => ({
     ],
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
-      monochromeImage: "./assets/monochrome-icon.png",
-      backgroundColor: "#18152F",
+      // Android uses the foreground alpha for themed icons.
+      monochromeImage: "./assets/adaptive-icon.png",
+      backgroundColor: "#FDFAF1",
     },
     // Permissions are also reinforced by plugins/withBubbleOverlay.js
     permissions: [
@@ -63,7 +64,7 @@ module.exports = ({ config }) => ({
   plugins: [
     "expo-router",
     ["expo-splash-screen", {
-      image: "./assets/splash-icon.png", imageWidth: 144, backgroundColor: "#FFE5B7"
+      image: "./assets/adaptive-icon.png", imageWidth: 200, backgroundColor: "#FDFAF1"
     }],
     "./plugins/withLaunchTheme",
     "./plugins/withPlanFonts",

@@ -1,14 +1,18 @@
+import {usePaperDialog} from "./PaperDialog";
+import {Feedback} from "./Feedback";
 import {Illustration} from "./LivingSky";
 import React,{useState} from "react";
-import {Alert,Pressable,StyleSheet,Text,View} from "react-native";
+import {Pressable,StyleSheet,Text,View} from "react-native";
 import {useAuth} from "../context/AuthContext";
 import {useApp} from "../context/AppContext";
-import {COLORS as c} from "../constants/theme";
+import {paperStyles} from "./usePaper";
 import {issueCode,usernameRecoveryEnabled} from "../services/cloud";
 import {accountCopy} from "../i18n/onboarding";
 import {planFeatures} from "../domain/plans";
 
 export function BackupControls(){
+  const showDialog=usePaperDialog();
+  const [c,s]=useStyles();
   const {user,tier,cloud,sync}=useAuth();
   const {uiLocale,t,isOffline,tasks}=useApp();
   const tr=accountCopy(uiLocale);
@@ -27,26 +31,31 @@ export function BackupControls(){
     recovered:"tasksRecovered",present:"alreadyHere",noCopy:"noCopy",emptyCopy:"emptyCopy",
   };
   const label=isOffline?"offline":labels[cloud.status]??(cloud.enabled?"enabled":"disabled");
-  const enable=()=>Alert.alert(tr("backup"),tr("backupConsent"),[
+  const enable=()=>showDialog(tr("backup"),tr("backupConsent"),[
     {text:t.cancel,style:"cancel"},{text:tr("enableBackup"),onPress:()=>void sync("enable")},
   ]);
-  const remove=()=>Alert.alert(tr("eraseCloud"),tr("eraseCloudBody"),[
+  const remove=()=>showDialog(tr("eraseCloud"),tr("eraseCloudBody"),[
     {text:t.cancel,style:"cancel"},{text:t.delete,style:"destructive",onPress:()=>void sync("remove")},
   ]);
-  const issue=()=>Alert.alert(tr("recovery"),tr("issueWarning"),[
+  const issue=()=>showDialog(tr("recovery"),tr("issueWarning"),[
     {text:t.cancel,style:"cancel"},
     {text:tr("generate"),onPress:async()=>{
       setIssuing(true);setCode("");
       try{
         const value=await issueCode(uid);
-        if(!value) Alert.alert(tr("recentCode"));
+        if(!value) showDialog(tr("recentCode"));
         else setCode(value);
-      }catch{ Alert.alert(tr("failed")); }
+      }catch{ showDialog(tr("failed")); }
       finally{setIssuing(false);}
     }},
   ]);
   return <View style={s.panel}>
-    <Text style={s.title}>{tr("backup")}</Text>
+    <View style={s.heading}>
+      <Text accessibilityRole="header" style={s.title}>{tr("backup")}</Text>
+      {busy || issuing ? <Feedback kind="working"/> :
+        ["verified","recovered","present"].includes(cloud.status) ? <Feedback kind="success"/> :
+          ["failed","denied","network","timeout","response","locked","quota","service"].includes(cloud.status) ? <Feedback kind="error"/> : null}
+    </View>
     {label==="tasksRecovered" && <View style={{alignSelf:"center"}}><Illustration scene="boat" size={126}/></View>}
     <Text accessibilityLiveRegion="polite" style={s.sub}>{tr(label)}{label==="tasksRecovered" && ` · ${cloud.recovered}`}</Text>
     {cloud.enabled && ["tasksRecovered","alreadyHere","emptyCopy"].includes(label) && <Text style={s.sub}>{tr("enabled")}</Text>}
@@ -80,13 +89,14 @@ export function BackupControls(){
     </>}
   </View>;
 }
-const s=StyleSheet.create({
-  panel:{borderWidth:1,borderColor:c.border,padding:17,borderRadius:24,backgroundColor:c.surface,gap:7},
-  title:{color:c.textPrimary,fontFamily:"Gelasio",fontSize:24},
+const useStyles=paperStyles(c=>StyleSheet.create({
+  panel:{borderWidth:1,borderColor:c.border,padding:18,borderRadius:24,backgroundColor:c.surface,gap:10},
+  heading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",minHeight:36,gap:10},
+  title:{flexShrink:1,color:c.textPrimary,fontFamily:"Gelasio",fontSize:24},
   sub:{color:c.textSecondary,fontFamily: "Manrope", fontSize:14,lineHeight:20},
   actions:{flexDirection:"row",columnGap:20,flexWrap:"wrap",justifyContent:"space-around"},
   touch:{borderBottomWidth:1,borderColor:c.border,justifyContent:"center",minHeight:44,alignItems:"center"},
   button:{minHeight:48,borderRadius:26,alignItems:"center",justifyContent:"center",backgroundColor:c.accent,marginTop:5},
   link:{fontSize:15,color:c.accent,fontFamily: "ManropeSemi",textAlign:"center"},
   code:{color:c.textPrimary,fontSize:16,fontFamily:"monospace",textAlign:"center"},
-});
+}));

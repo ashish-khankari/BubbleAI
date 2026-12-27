@@ -26,7 +26,8 @@ internal class OverlayTaskStore(private val context: Context) {
   data class Plan(
     val transcript: String, val intent: String, val changes: List<Change>,
     val title: String, val delay: Long = 0, val choices: List<ContentValues> = emptyList(),
-    val defaultMode: String = "smart"
+    val defaultMode: String = "smart", val basic:Boolean=false,
+    val owner:String?=null,val follow:Boolean=false
   )
 
   // Expo's default location is files/SQLite, not Android's databases directory.
@@ -229,7 +230,18 @@ internal class OverlayTaskStore(private val context: Context) {
       prefix + describe(it.row)
     }
     Plan(transcript, intent, changes, preview, VoiceSavePolicy.delay(tasks.length(), confidence, review),
-      defaultMode = setting(db, "alertMode", "smart"))
+      defaultMode = setting(db, "alertMode", "smart"), owner=AssistantBridge.state(context).optString("owner"))
+  }
+
+  fun basic(text:String):Plan {
+    val due=HeadlessDueParser.extractDueMillis(text)?.let {
+      Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).withNano(0).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+    }
+    val title=if(due==null) text else HeadlessDueParser.cleanTitle(text).ifBlank{text}
+    val item=JSONObject().put("title",title.take(120)).put("priority","normal").put("due",due?:JSONObject.NULL)
+    val result=prepare(text,JSONObject().put("intent","create_task").put("confidence",0.0)
+      .put("needs_clarification",false).put("tasks",JSONArray().put(item)))
+    return result.copy(delay=0,basic=true)
   }
 
   private fun nextOccurrence(row: ContentValues, zone: ZoneId, now: Instant): ContentValues? {
@@ -282,6 +294,7 @@ internal class OverlayTaskStore(private val context: Context) {
       connection.doOutput = true
       connection.setRequestProperty("Content-Type", "application/json")
       connection.setRequestProperty("X-Install-Id", config.getString("installId"))
+      AssistantBridge.authorize(context,connection)
       connection.outputStream.use { it.write(body.toString().toByteArray()) }
       check(connection.responseCode == 200)
       val result = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
@@ -291,10 +304,21 @@ internal class OverlayTaskStore(private val context: Context) {
     } finally { connection.disconnect() }
   }
 
+  // A local overview needs no AI call or access to the app underneath.
+  fun overview():List<ContentValues> = database().use{db->
+    val zone=ZoneId.of(setting(db,"timezone","Asia/Kolkata"))
+    val tomorrow=java.time.LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant()
+    rows(db,"status!='completed'").filter { row->
+      val time=validateDue(row.getAsString("due"))?.toInstant()
+      time!=null && time<tomorrow
+    }.sortedBy { validateDue(it.getAsString("due"))?.toInstant() }
+  }
+
   /** Notification actions work without JS or a voice connection. */
-  fun applyNotification(id: String, snoozeUntil: Long?) {
+  fun applyNotification(id: String, snoozeUntil: Long?, version:String?=null) {
     val change = database().use { db ->
       val before = rows(db, "id=? AND status!='completed'", id).singleOrNull() ?: return
+      if(version!=null)check(before.getAsString("updated_at")==version)
       val zone = ZoneId.of(setting(db, "timezone", "Asia/Kolkata"))
       val now = Instant.ofEpochMilli(System.currentTimeMillis())
       val after = ContentValues(before).apply {

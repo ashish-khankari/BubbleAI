@@ -1,3 +1,5 @@
+import {AssistantEntry} from "../src/components/AssistantPanel";
+import {useAssistant} from "../src/context/AssistantContext";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {BackHandler,Pressable,ScrollView,StyleSheet,Text,useWindowDimensions,View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -39,14 +41,17 @@ function Icon({name,ink,size=22}:{name:keyof typeof icons;ink:string;size?:numbe
 export default function Plans(){
   const {uiLocale}=useApp();
   const sky=useSky();
-  const {tier:accountTier}=useAuth();
+  const {tier:authTier}=useAuth();
+  const assistant=useAssistant();
+  const trial=assistant.access?.role==="trial";
+  const accountTier=assistant.access?.role==="premium"?"premium":authTier;
   const router=useRouter();
   const focused=useIsFocused();
   const insets=useSafeAreaInsets();
   const {width,height,fontScale}=useWindowDimensions();
   const reduced=useReducedMotion();
   const scroll=useRef<ScrollView>(null);
-  const [index,select]=useState(2);
+  const [index,select]=useState(tiers.indexOf(accountTier));
   const [usd,setUsd]=useState(false);
   const [compare,setCompare]=useState(false);
   const tier=tiers[index];
@@ -81,9 +86,9 @@ export default function Plans(){
   const nav=<View style={[s.nav,{paddingTop:insets.top+4}]}>
     <Pressable accessibilityRole="button" accessibilityLabel={tr("back")} onPress={back}
       style={({pressed})=>[s.back,pressed&&s.press]}><Glyph name="previous" ink={c.textPrimary}/></Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={copy.current+" "+copy.names[current]+", "+tr("account")}
+    <Pressable accessibilityRole="button" accessibilityLabel={copy.current+" "+(trial?"Trial":copy.names[current])+", "+tr("account")}
       onPress={()=>router.push("/account")} style={({pressed})=>[s.identity,pressed&&s.press]}>
-      <Text style={s.current}>{copy.current} · <Text style={s.currentName}>{copy.names[current]}</Text></Text>
+      <Text style={s.current}>{copy.current} · <Text style={s.currentName}>{(trial?"Trial":copy.names[current])}</Text></Text>
     </Pressable>
     <View style={s.currency}>
       {["₹ INR","$ USD"].map((unit,i)=>{
@@ -96,7 +101,7 @@ export default function Plans(){
       })}
     </View>
   </View>;
-  const figures=index===0?["10","∞","∞"]:index===1?["30","2","2"]:["200","30","20"];
+  const figures=index===0?["3","∞","∞"]:index===1?["0","0","0"]:["200","30","20"];
   return <View style={[s.screen,{paddingLeft:insets.left,paddingRight:insets.right}]}>
     {focused && <StatusBar style={dark?"light":"dark"} backgroundColor={compare?c.bg:paper[prints[index]]}/>}
     <ScrollView ref={scroll} showsVerticalScrollIndicator={false} contentContainerStyle={{flexGrow:1}}>
@@ -165,6 +170,7 @@ export default function Plans(){
           <Text style={[s.smallTitle,{marginTop:22}]}>{copy.shared}</Text>
           <Text style={s.shared}>{copy.core}. {copy.mic}.</Text>
         </Animated.View>}
+        <View style={{marginHorizontal:19}}><AssistantEntry page="plan"/></View>
         <View style={[s.footer,{paddingBottom:Math.max(insets.bottom+8,16),paddingTop:compact?18:26}]}>
           <Pressable accessibilityRole="button" onPress={()=>switchView(!compare)}
             style={({pressed})=>[s.action,pressed&&s.press]}>

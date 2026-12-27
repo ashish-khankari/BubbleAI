@@ -9,9 +9,10 @@ export function planCopy(locale:ResolvedLocale){
   const backup=tr("Automatic cloud backup & restore","ऑटो क्लाउड बैकअप और रीस्टोर","स्वयंचलित क्लाउड बॅकअप व पुनर्संचयित करणे");
   const core=tr("Unlimited manual tasks, offline lists and reminders","असीमित मैनुअल काम, ऑफ़लाइन सूची और रिमाइंडर","अमर्याद हाताने जोडलेली कामं, ऑफलाइन यादी आणि आठवणी");
   const mic=tr("Floating mic in English, Hindi and Marathi","अंग्रेज़ी, हिंदी और मराठी में फ़्लोटिंग माइक","इंग्रजी, हिंदी व मराठीत फ्लोटिंग माइक");
-  const skies=tr("Advanced widgets & custom skies","उन्नत विजेट और मनपसंद आसमान","प्रगत विजेट व आवडीचे आकाश");
   const brief=tr("Morning briefings & smart rescheduling","सुबह का सारांश और स्मार्ट रीशेड्यूलिंग","सकाळचा आढावा व स्मार्ट वेळापत्रक");
-  const widgets=tr("Basic home screen widgets","होम स्क्रीन के बेसिक विजेट","होम स्क्रीनवरील मूलभूत विजेट");
+  const trial=tr("Optional 7-day Premium trial","7 दिन का वैकल्पिक ट्रायल","७ दिवसांचा ऐच्छिक ट्रायल");
+  const memory=tr("Personal memory","निजी मेमोरी","वैयक्तिक मेमरी");
+  const follow=tr("Intelligent follow-ups","स्मार्ट फ़ॉलो-अप","स्मार्ट फॉलो-अप");
   const manual=tr("Manual tasks","मैनुअल काम","हाताने जोडलेली कामं");
   const reminders=tr("Reminders","रिमाइंडर","आठवणी");
   const local=tr("Tasks stay on this phone","काम इसी फ़ोन पर रहते हैं","कामं याच फोनवर राहतात");
@@ -33,21 +34,17 @@ export function planCopy(locale:ResolvedLocale){
     features:{
       guest:[local,mic,tr("Offline lists and reminders","ऑफ़लाइन सूची और रिमाइंडर","ऑफलाइन यादी व आठवणी"),
         tr("Sign in anytime to keep a cloud copy","बैकअप के लिए कभी भी साइन इन करें","बॅकअपसाठी कधीही साइन इन करा")],
-      free:[backup,core,mic,widgets],
-      premium:[tr("Cloud backup & live sync across devices","क्लाउड बैकअप और सभी डिवाइस पर लाइव सिंक","क्लाउड बॅकअप व सर्व डिव्हाइसवर लाइव्ह सिंक"),
-        tr("10 AI task breakdowns each month","हर महीने 10 कामों को AI से छोटे चरणों में बाँटें","दर महिन्याला १० कामांचे AI ने छोटे टप्पे करा"),brief,skies],
+      free:[backup,core,mic,trial],
+      premium:[backup,follow,brief,memory],
     },
     unlimited:tr("Unlimited","असीमित","अमर्याद"),
     table:[
-      [voice,tr("10 once","10 एक बार","१० एकदा"),"30","200"],
-      [typed,"—","2","30"],[shots,"—","2","20"],
-      [tr("AI task breakdowns","AI से काम के चरण","AI ने कामाचे टप्पे"),"—","—","10"],
+      [voice,tr("3 once","3 एक बार","३ एकदा"),"—","200"],
+      [typed,"—","—","30"],[shots,"—","—","20"],
+      [follow,"—","—","30"],[memory,"—","—","30"],
       [tr("Automatic backup","ऑटो बैकअप","स्वयंचलित बॅकअप"),...tiers.map(t=>planFeatures[t].automaticBackup?"✓":"—")],
-      [tr("Live device sync","लाइव सिंक","लाइव्ह सिंक"),...tiers.map(t=>planFeatures[t].plannedLiveSync?"✓":"—")],
-      [tr("Home widgets","होम विजेट","होम विजेट"),"—",tr("Basic","बेसिक","मूलभूत"),tr("Advanced","उन्नत","प्रगत")],
       [tr("Morning briefings","सुबह का सारांश","सकाळचा आढावा"),"—","—","✓"],
-      [tr("Smart rescheduling","स्मार्ट रीशेड्यूलिंग","स्मार्ट वेळापत्रक"),"—","—","✓"],
-      [tr("Custom skies","मनपसंद आसमान","आवडीचे आकाश"),"—","—","✓"],
+      [tr("Smart rescheduling","स्मार्ट रीशेड्यूलिंग","स्मार्ट वेळापत्रक"),"—","—","30"],
     ],
     shared:tr("All plans","सभी प्लान","सर्व योजना"),core,mic,
     included:tr("Included","शामिल","समाविष्ट"),excluded:tr("Not included","शामिल नहीं","समाविष्ट नाही"),

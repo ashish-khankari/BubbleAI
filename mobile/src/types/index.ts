@@ -113,6 +113,7 @@ export interface TesterStats {
 }
 
 export interface UndoEntry {
+  followId?:string;
   id: string;
   label: string;
   expiresAtMs: number;
@@ -124,6 +125,7 @@ export interface UndoEntry {
  * or disambiguation ("Which one?").
  */
 export interface PendingConfirmation {
+  followUp?:boolean;
   id: string;
   source: "bubble" | "in_app";
   transcript: string;

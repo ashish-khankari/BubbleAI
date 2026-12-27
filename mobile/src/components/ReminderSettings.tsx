@@ -1,6 +1,7 @@
+import {usePaperDialog} from "./PaperDialog";
 import {paperStyles} from "./usePaper";
 import React, { useEffect, useState } from "react";
-import { Alert, AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { BubbleOverlay } from "bubble-overlay";
 
 import { useApp } from "../context/AppContext";
@@ -57,6 +58,7 @@ export function ModePicker({value, onSelect, inherit, priority, category}: {
 }
 
 export function ReminderSettings() {
+  const showDialog=usePaperDialog();
   const [C, s] = useStyles();
   const {uiLocale, settings, updateSettings, permissions, exactAlarmsAllowed} = useApp();
   const tr = trFor(uiLocale);
@@ -64,7 +66,7 @@ export function ReminderSettings() {
   const [busy,setBusy] = useState(false);
   const mode = settings.alertMode ?? "smart";
   const tone = settings.alertTone ?? "sunrise";
-  const fail = () => Alert.alert(tr("Check Android notification settings","नोटिफ़िकेशन सेटिंग देखें","सूचना सेटिंग्ज तपासा"));
+  const fail = () => showDialog(tr("Check Android notification settings","नोटिफ़िकेशन सेटिंग देखें","सूचना सेटिंग्ज तपासा"));
   const patch = (change:Partial<AppSettings>) => { void updateSettings(change).catch(fail); };
   useEffect(()=>{
     let live=true;

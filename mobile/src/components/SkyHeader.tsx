@@ -8,10 +8,11 @@ import {AppIcon, type AppIconName} from "./AppIcon";
 import {LivingSky, coastFor, paper} from "./LivingSky";
 import {useSky} from "./SkyFrame";
 import {usePaper} from "./usePaper";
+import {useApp} from "../context/AppContext";
 
 interface Props {
   title:string; caption?:string; actions?:React.ReactNode; detail?:React.ReactNode;
-  celebration?:number; back?:()=>void; corner?:React.ReactNode;
+  back?:()=>void; corner?:React.ReactNode;
 }
 
 export function SkyAction({name,label,onPress,primary=false}:{
@@ -24,7 +25,8 @@ export function SkyAction({name,label,onPress,primary=false}:{
   </Pressable>;
 }
 
-export function SkyHeader({title,caption,actions,detail,celebration,back,corner}:Props) {
+export function SkyHeader({title,caption,actions,detail,back,corner}:Props) {
+  const {completionCount} = useApp();
   const {width,height}=useWindowDimensions();
   const insets=useSafeAreaInsets();
   const sky=useSky();
@@ -34,7 +36,7 @@ export function SkyHeader({title,caption,actions,detail,celebration,back,corner}
   return <>
     <View style={{height:size,overflow:"hidden",backgroundColor:paper[coastFor(sky)]}}>
       {focused && <StatusBar style={sky.night?"light":"dark"} backgroundColor={paper[coastFor(sky)]}/>}
-      <LivingSky banner sky={sky} height={size} width={width} celebration={celebration}/>
+      <LivingSky banner sky={sky} height={size} width={width} celebration={completionCount}/>
       <View style={[s.top,{paddingTop:insets.top+(compact?2:8)}]}>
         {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}
           style={s.back} onPress={back}><AppIcon name="arrow-back" size={24} color={sky.ink}/></Pressable>

@@ -1,8 +1,11 @@
+import {useAssistant} from "../context/AssistantContext";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { UndoEntry } from "../types";
-import { COLORS, RADII, SPACING } from "../constants/theme";
+import { RADII, SPACING } from "../constants/theme";
 import { useApp } from "../context/AppContext";
+import { Feedback } from "./Feedback";
+import { paperStyles } from "./usePaper";
 
 interface Props {
   entry: UndoEntry | null;
@@ -10,23 +13,28 @@ interface Props {
 }
 
 export function UndoToast({ entry, onUndo }: Props) {
-  const { t } = useApp();
+  const { t,uiLocale } = useApp();
+  const assistant=useAssistant();
+  const [, styles] = useStyles();
   if (!entry) return null;
 
   return (
     <View
       style={styles.container}
       accessibilityLiveRegion="polite"
-      accessibilityLabel={`${entry.label}. Tap Undo within 5 seconds.`}
     >
-      <Text style={styles.label} numberOfLines={1}>
+      <Feedback kind="success"/>
+      <Text style={styles.label} numberOfLines={2} accessibilityLiveRegion="polite">
         {entry.label}
       </Text>
+      {entry.followId&&<Pressable accessibilityRole="button" style={styles.undoBtn} onPress={()=>assistant.open("follow",entry.followId)}>
+        <Text style={styles.undoText}>{{en:"Follow up",hi:"फ़ॉलो-अप",mr:"फॉलो-अप"}[uiLocale]}</Text>
+      </Pressable>}
       <Pressable
         onPress={onUndo}
         accessibilityRole="button"
-        accessibilityLabel="Undo last change"
-        style={styles.undoBtn}
+        accessibilityLabel={t.undo}
+        style={({pressed})=>[styles.undoBtn,pressed && {opacity:.65}]}
       >
         <Text style={styles.undoText}>{t.undo}</Text>
       </Pressable>
@@ -34,27 +42,30 @@ export function UndoToast({ entry, onUndo }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = paperStyles(c=>StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#15233E",
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: COLORS.specular,
-    borderRadius: RADII.md,
-    paddingLeft: SPACING.lg,
+    borderColor: c.specular,
+    borderRadius: RADII.xl,
+    paddingLeft: 14,
+    paddingVertical: 8,
+    gap: 10,
     paddingRight: 6,
-    minHeight: 50,
-    elevation: 10,
+    minHeight: 64,
+    elevation: 8,
   },
   label: {
     flex: 1,
-    color: "#FFFAEE",
+    color: c.textPrimary,
     fontSize: 14,
-    fontFamily: "Manrope",
+    lineHeight: 20,
+    fontFamily: "ManropeSemi",
   },
   undoBtn: {
-    minHeight: 38,
+    minHeight: 48,
     paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     backgroundColor: "transparent",
@@ -62,8 +73,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   undoText: {
-    color: "#FFBE89",
+    color: c.accentText,
     fontSize: 13,
     fontFamily: "ManropeBold",
   },
-});
+}));

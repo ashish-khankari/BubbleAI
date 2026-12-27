@@ -3,7 +3,7 @@ import {Modal, Pressable, StyleSheet, Text, useWindowDimensions, View} from "rea
 import Animated, {type SharedValue,useAnimatedStyle,useReducedMotion} from "react-native-reanimated";
 import {useApp} from "../context/AppContext";
 import {SkyButton, SkyFrame, frame, useSky} from "./SkyFrame";
-import {ground} from "./LivingSky";
+import {usePaper} from "./usePaper";
 
 function Bar({level,gain,color}:{level:SharedValue<number>;gain:number;color:string}){
   const motion=useAnimatedStyle(()=>({transform:[{scaleY:0.07+gain*(0.11+0.82*level.value)}]}));
@@ -16,6 +16,7 @@ export function VoiceSky({cancel,finish,ready,text,level,start}:{
 }){
   const {t,uiLocale}=useApp();
   const sky=useSky();
+  const c=usePaper();
   const reduced=useReducedMotion();
   const compact=useWindowDimensions().height<700;
   const [elapsed,setElapsed]=useState(0);
@@ -29,9 +30,9 @@ export function VoiceSky({cancel,finish,ready,text,level,start}:{
     <SkyFrame sky={sky} level={level}
       action={<SkyButton icon="cancel" ink={sky.ink} label={t.cancel} press={cancel}/>}
       footer={<Pressable accessibilityRole="button" onPress={finish}
-        style={({pressed})=>[frame.primary,pressed&&frame.pressed]}>
-        <View style={{width:14,height:14,borderRadius:3,backgroundColor:ground}}/>
-        <Text style={frame.primaryText}>{{en:"Finish speaking",hi:"बोलना समाप्त करें",mr:"बोलणे पूर्ण करा"}[uiLocale]}</Text>
+        style={({pressed})=>[frame.primary,{backgroundColor:c.accent},pressed&&frame.pressed]}>
+        <View style={{width:14,height:14,borderRadius:3,backgroundColor:c.onAccent}}/>
+        <Text style={[frame.primaryText,{color:c.onAccent}]}>{{en:"Finish speaking",hi:"बोलना समाप्त करें",mr:"बोलणे पूर्ण करा"}[uiLocale]}</Text>
       </Pressable>}>
       <View style={{paddingHorizontal:24}}>
         <View style={[s.line,{marginTop:compact?8:27,justifyContent:"space-between"}]}>
@@ -47,7 +48,7 @@ export function VoiceSky({cancel,finish,ready,text,level,start}:{
         <Text style={[ink,s.speech,{fontSize:compact?28:36,lineHeight:compact?38:49}]}
           numberOfLines={3} ellipsizeMode="head">{text||(ready?t.speakNow:t.holdOn)}</Text>
         <View style={[s.line,{height:compact?62:100,gap:3,marginTop:compact?8:18}]}>
-          {shape.map((h,i)=><Bar key={i} color={sky.ink} gain={h/100} level={level}/>)}
+          {shape.map((h,i)=><Bar key={i} color={Math.abs(i-shape.length/2)<3?c.accentText:sky.ink} gain={h/100} level={level}/>)}
         </View>
       </View>
     </SkyFrame>

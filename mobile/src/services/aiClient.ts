@@ -1,3 +1,5 @@
+import {sessionHeaders,refreshUsage} from "./assistant";
+import {currentOwner} from "./cloud";
 import Constants from "expo-constants";
 import type { LanguageMode, OpenTaskRef, ParseResponse } from "../types";
 import { formatIsoWithOffset } from "../domain/dateParser";
@@ -47,6 +49,7 @@ export async function parseVoiceTranscript(input: {
   recentTaskId?: string;
   purpose?: "command" | "due_only";
 }): Promise<AiParseOutcome> {
+  const owner=currentOwner();
   const now = input.now ?? new Date();
   const trimmed = input.transcript.trim();
 
@@ -101,11 +104,13 @@ export async function parseVoiceTranscript(input: {
         "Content-Type": "application/json",
         "X-Install-Id": installId,
         ...integrityHeaders,
+        ...await sessionHeaders(owner),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
+    if (owner!==currentOwner())return unavailable("server_error");
     if (!res.ok) return unavailable(res.status === 429 ? "rate_limited" : "server_error");
     const validated = validateClientParseResponse(await res.json(), refs);
     if (!validated.ok) return unavailable("server_error");
@@ -119,5 +124,6 @@ export async function parseVoiceTranscript(input: {
     return unavailable(controller.signal.aborted ? "timeout" : "offline");
   } finally {
     clearTimeout(timer);
+    refreshUsage();
   }
 }

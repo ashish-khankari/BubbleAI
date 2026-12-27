@@ -62,7 +62,10 @@ class HarbourView(context: Context, appContext: AppContext) : ExpoView(context, 
     canvas.save()
     if (portrait) {
       // Anchor to the right so the scarf can flow off the edge.
-      val scale = max(width / 1040f, height / (if (scene=="splash") 1240f else h))
+      // Keep the phone, face and flowing scarf in view even on tall screens.
+      // The launch ribbon uses this same framing to land on the shoulder.
+      val scale = if (scene=="splash") min(width / 870f, height / 1400f)
+                  else max(width / 1040f, height / h)
       val top = height - h*scale
       if (top>0) canvas.drawBitmap(bmp, Rect(0,0,880,310), RectF(0f,0f,width.toFloat(),top+2),ink)
       canvas.translate(width-w*scale,top)

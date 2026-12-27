@@ -1,3 +1,4 @@
+import {assistantNative,clearAssistant} from "../services/assistant";
 import React, {createContext, useCallback, useContext, useEffect, useState} from "react";
 import {AppState} from "react-native";
 import {requireOptionalNativeModule} from "expo-modules-core";
@@ -67,6 +68,8 @@ export function AuthProvider({children}: React.PropsWithChildren) {
         }
         const result=await action(native);
         if (before!==currentOwner()) {
+          await assistantNative.profile("{}").catch(()=>{});
+          if(removing&&result==="ok")await clearAssistant(before).catch(()=>{});
           setCloud({enabled:false,status:"idle"});
           await reloadAccount(false,removing && result==="ok");
         }

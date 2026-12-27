@@ -1,8 +1,9 @@
+import {AssistantEntry} from "../../src/components/AssistantPanel";
+import {usePaperDialog} from "../../src/components/PaperDialog";
 import {paperStyles} from "../../src/components/usePaper";
 import {Illustration} from "../../src/components/LivingSky";
 import React, { useMemo } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +25,7 @@ import {
 import { dailyDeck } from "../../src/domain/dailyDeck";
 
 export default function FocusScreen() {
+  const showDialog=usePaperDialog();
   const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
@@ -80,7 +82,7 @@ export default function FocusScreen() {
       : 0;
 
   const confirmClearCompleted = () => {
-    Alert.alert(t.clearCompleted, `${metrics.doneTotal} ${t.filterDone}`, [
+    showDialog(t.clearCompleted, `${metrics.doneTotal} ${t.filterDone}`, [
       { text: t.cancel, style: "cancel" },
       {
         text: t.delete,
@@ -100,6 +102,8 @@ export default function FocusScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        <AssistantEntry page="brief"/>
+        {tasks.some(t=>t.status!=="completed"&&t.due&&Date.parse(t.due)<Date.now())&&<AssistantEntry page="move"/>}
         <FocusClock />
 
         <Text style={styles.sectionLabel}>{t.nextUp}</Text>

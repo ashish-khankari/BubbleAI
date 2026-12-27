@@ -59,6 +59,8 @@ type BubbleOverlayEvents = {
 };
 
 interface NativeBubbleOverlayModule {
+  feedback(confirm: boolean): void;
+  setPaperTimes(times: number[]): Promise<void>;
   voiceEnabled(): Promise<boolean>;
   configureVoice(json: string): Promise<void>;
   startVoice(language: string): Promise<void>;
@@ -117,6 +119,10 @@ const emitter = NativeModule
 export const isBubbleOverlayAvailable = Boolean(NativeModule);
 
 export const BubbleOverlay = {
+  feedback(confirm = false) {
+    try { NativeModule?.feedback?.(confirm); } catch { /* Feedback is optional. */ }
+  },
+  async setPaperTimes(times: number[]) { await NativeModule?.setPaperTimes?.(times); },
   async alertDiagnostics() {
     const result = await NativeModule?.alertDiagnostics?.();
     return result ? JSON.parse(result) as { volume: number; quiet: boolean; blocked: boolean; muted: boolean; voice: boolean; notifications: boolean; vibrate: boolean } : null;

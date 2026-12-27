@@ -1,32 +1,25 @@
+import {usePaperDialog} from "./PaperDialog";
 import React, {useEffect, useState} from "react";
-import {Alert, Pressable, StyleSheet, Text, useWindowDimensions, View} from "react-native";
+import {Pressable, StyleSheet, Text, useWindowDimensions, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {StatusBar} from "expo-status-bar";
 import Animated, {cancelAnimation, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming} from "react-native-reanimated";
-import Svg,{Circle,Path} from "react-native-svg";
+import {Wordmark} from "./Wordmark";
+import Svg,{Path} from "react-native-svg";
 import {useIsFocused} from "@react-navigation/native";
-import {COLORS as c} from "../constants/theme";
+import {paperStyles} from "./usePaper";
 import {useApp} from "../context/AppContext";
 import {accountCopy, reminderExamples} from "../i18n/onboarding";
 import {Illustration, LivingSky, ground, paper, coastFor} from "./LivingSky";
 import {Glyph, useSky} from "./SkyFrame";
 
-export function Wordmark({size=22,ink=c.textPrimary}:{size?:number;ink?:string}) {
-  return <View style={{flexDirection:"row",alignItems:"center",gap:size*.24}}>
-    <Svg width={size*1.16} height={size*1.16} viewBox="0 0 30 30">
-      <Circle cx={12} cy={17} r={9} fill="none" stroke={ink} strokeWidth={5}/>
-      <Circle cx={24} cy={5} r={4.2} fill="#E64D1E"/>
-    </Svg>
-    <Text maxFontSizeMultiplier={1.15} style={{fontFamily:"ManropeBold",fontSize:size,letterSpacing:-size*.055,color:ink}}>
-      Bubble <Text style={{fontFamily:"Manrope"}}>AI</Text>
-    </Text>
-  </View>;
-}
 
 
 const locales = {en:"English",hi:"हिन्दी",mr:"मराठी"};
 
 export function WelcomeSky({step, back, compact=false}: {step:number; back?:()=>void; compact?:boolean}) {
+  const showDialog=usePaperDialog();
+  const [c,s]=useStyles();
   const {uiLocale,updateSettings} = useApp();
   const tr = accountCopy(uiLocale);
   const {height,width} = useWindowDimensions();
@@ -37,13 +30,13 @@ export function WelcomeSky({step, back, compact=false}: {step:number; back?:()=>
   const vista=step===2 && !compact;
   const total=top+(compact?74:vista?Math.min(226,available*.29):step===0?
     Math.max(202,Math.min(width*.98,available*.455)):Math.max(185,Math.min(320,available*.39)));
-  const choose = () => Alert.alert(tr("language"), undefined, (Object.keys(locales) as (keyof typeof locales)[]).map(uiLanguage => ({
-    text: locales[uiLanguage], onPress: () => void updateSettings({uiLanguage}).catch(() => Alert.alert(tr("failed"))),
+  const choose = () => showDialog(tr("language"), undefined, (Object.keys(locales) as (keyof typeof locales)[]).map(uiLanguage => ({
+    text: locales[uiLanguage], onPress: () => void updateSettings({uiLanguage}).catch(() => showDialog(tr("failed"))),
   })), {cancelable:true});
-  const ink=vista?sky.ink:c.textPrimary;
+  const ink=step===0?"#15233E":vista?sky.ink:c.textPrimary;
   const bg=vista?paper[coastFor(sky)]:step===0?"#FFE5B7":c.bg;
   return <View style={{height:total,overflow:"hidden",backgroundColor:bg}}>
-    {focused && <StatusBar style={vista && sky.night?"light":"dark"} backgroundColor={bg}/>}
+    {focused && <StatusBar style={step!==0 && sky.night?"light":"dark"} backgroundColor={bg}/>}
     {vista && <LivingSky sky={sky} width={width} height={total} banner/>}
     {step===0 && <Illustration scene="voice"/>}
     {step===1 && <View style={{position:"absolute",alignSelf:"center",bottom:0}}>
@@ -64,6 +57,7 @@ export function WelcomeSky({step, back, compact=false}: {step:number; back?:()=>
 
 // A local, replayable demonstration. The mic is an illustration, never a recorder.
 export function Example({floating}: {floating:boolean}) {
+  const [c,s]=useStyles();
   const {uiLocale} = useApp();
   const tr = accountCopy(uiLocale);
   const reduced = useReducedMotion();
@@ -106,7 +100,7 @@ export function Example({floating}: {floating:boolean}) {
   </Pressable>;
 }
 
-const s=StyleSheet.create({
+const useStyles=paperStyles(c=>StyleSheet.create({
   top:{flexDirection:"row",alignItems:"center",paddingHorizontal:22,gap:6},
   back:{minHeight:48,minWidth:44,justifyContent:"center",marginLeft:-4},
   language:{backgroundColor:c.bg,borderRadius:24,paddingHorizontal:12,marginLeft:"auto",minHeight:42,flexDirection:"row",alignItems:"center",gap:5},
@@ -122,4 +116,4 @@ const s=StyleSheet.create({
   check:{height:26,width:26,borderRadius:14,alignItems:"center",justifyContent:"center",backgroundColor:c.successSoft},
   task:{fontSize:16,color:c.textPrimary,fontFamily: "ManropeSemi"},
   due:{fontFamily: "Manrope", fontSize:13,color:c.accentText,marginTop:3},
-});
+}));

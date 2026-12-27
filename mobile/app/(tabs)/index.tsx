@@ -1,7 +1,9 @@
+import {useAssistant} from "../../src/context/AssistantContext";
+import {AssistantEntry} from "../../src/components/AssistantPanel";
 import {paperStyles} from "../../src/components/usePaper";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Modal, Pressable,
+  Pressable,
   RefreshControl,
   ScrollView,
   SectionList,
@@ -15,7 +17,6 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { AppIcon } from "../../src/components/AppIcon";
 import { useApp } from "../../src/context/AppContext";
 import { SkyHeader, SkyAction } from "../../src/components/SkyHeader";
-import { dailyDeck } from "../../src/domain/dailyDeck";
 import { VoicePalette } from "../../src/components/VoiceStudio";
 import { RADII, SPACING } from "../../src/constants/theme";
 import {
@@ -28,6 +29,8 @@ import {
 } from "../../src/domain/recurrence";
 import type { TaskCategory } from "../../src/types";
 import { TaskRow } from "../../src/components/TaskRow";
+import {PaperSheet} from "../../src/components/PaperSheet";
+import {Illustration} from "../../src/components/LivingSky";
 import { EmptyState } from "../../src/components/EmptyState";
 import { TaskEditorModal } from "../../src/components/TaskEditorModal";
 
@@ -46,6 +49,7 @@ function dayKey(year: number, month: number, day: number): string {
 }
 
 export default function TaskListScreen() {
+  const assistant=useAssistant();
   const [COLORS, styles] = useStyles();
   const router = useRouter();
   const {
@@ -160,8 +164,6 @@ export default function TaskListScreen() {
 
   const [expanded,setExpanded] = useState(false);
   const [showWeek,setShowWeek] = useState(false);
-  const [burst,setBurst] = useState(0);
-  const progress = useMemo(() => dailyDeck(tasks,now,settings.timezone),[tasks,now,settings.timezone]);
 
   const sectionLabels = useMemo<Record<string, string>>(
     () => ({
@@ -351,7 +353,7 @@ export default function TaskListScreen() {
           </View>
         )}
 
-        {searchOpen && <VoicePalette />}
+        {searchOpen && <><VoicePalette /><AssistantEntry page="memory"/></>}
 
         {/* Compact Search + Expressive Filter Pills */}
         {tasks.length > 0 && (
@@ -428,7 +430,7 @@ export default function TaskListScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["left","right"]}>
-      <SkyHeader title={{en:"My tasks",hi:"मेरे काम",mr:"माझी कामे"}[uiLocale]} caption={dateLine + (isOffline ? " · " + t.offline : "")} celebration={burst}
+      <SkyHeader title={{en:"My tasks",hi:"मेरे काम",mr:"माझी कामे"}[uiLocale]} caption={dateLine + (isOffline ? " · " + t.offline : "")}
         detail={<Pressable accessibilityRole="switch" accessibilityState={{checked:bubbleRunning}}
           style={styles.floatToggle} onPress={() => setBubbleEnabled(!bubbleRunning)}>
           <View style={[styles.dot, {backgroundColor:bubbleRunning ? COLORS.success : COLORS.textMuted}]} />
@@ -457,13 +459,14 @@ export default function TaskListScreen() {
             />
           }
         >
-          {renderTools()}
+          <AssistantEntry/>{renderTools()}
           <EmptyState
             bubbleRunning={bubbleRunning}
             onEnableBubble={() => {
               setBubbleEnabled(true).catch(() => {});
             }}
             onTryExample={(exampleText) => {
+              if(!assistant.access?.remaining.text||assistant.failed){assistant.open("basic",exampleText);return}
               handleSpokenTranscript(exampleText, "in_app", Date.now(), true).catch(
                 () => {}
               );
@@ -478,9 +481,10 @@ export default function TaskListScreen() {
           keyExtractor={(item) => item.id}
           stickySectionHeadersEnabled={false}
           showsVerticalScrollIndicator={false}
-          ListHeaderComponent={renderTools()}
+          ListHeaderComponent={<><AssistantEntry/>{renderTools()}</>}
           ListEmptyComponent={
               <View style={styles.noMatchWrap}>
+                <Illustration scene="plane" size={112}/>
                 <Text style={styles.noMatchText}>{t.noSearchResults}</Text>
               </View>
           }
@@ -513,10 +517,7 @@ export default function TaskListScreen() {
               task={item}
               timezone={settings.timezone}
               onToggleComplete={(taskItem) => {
-                const last = progress.open.length === 1 && progress.open[0].id === taskItem.id;
-                toggleTaskComplete(taskItem).then(() => {
-                  if (last) setBurst(value => value + 1);
-                }).catch(() => {});
+                  toggleTaskComplete(taskItem).catch(() => {});
               }}
               onPressEdit={(taskItem) => openTaskEditor(taskItem)}
               onConfirmDelete={(taskItem) => {
@@ -527,10 +528,7 @@ export default function TaskListScreen() {
         />
       )}
 
-      <Modal transparent visible={expanded} animationType="slide" onRequestClose={()=>setExpanded(false)}>
-        <View style={{flex:1,justifyContent:"flex-end",backgroundColor:"#101D3599"}}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t.cancel} onPress={()=>setExpanded(false)}/>
-          <View style={{backgroundColor:COLORS.bg,borderTopLeftRadius:30,borderTopRightRadius:30,padding:22,maxHeight:"82%"}}>
+      {expanded && <PaperSheet close={()=>setExpanded(false)} backdropLabel={t.cancel} style={{maxHeight:"82%"}}>
             <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
               <Text style={{fontFamily:"Gelasio",fontSize:26,color:COLORS.textPrimary}}>{{en:"Filter tasks",hi:"काम फ़िल्टर करें",mr:"कामे फिल्टर करा"}[uiLocale]}</Text>
               <SkyAction name="close" label={t.cancel} onPress={()=>setExpanded(false)}/>
@@ -546,13 +544,11 @@ export default function TaskListScreen() {
               </Pressable>)}
               <Pressable style={styles.choice} accessibilityRole="switch" accessibilityState={{checked:showWeek}}
                 onPress={()=>{setShowWeek(!showWeek);setSelectedDayKey(null);setSearchOpen(false);setSearchQuery("");setExpanded(false);}}>
-                <Text style={{color:COLORS.textPrimary}}>{t.tabSchedule}</Text>
+                <Text style={{color:COLORS.textPrimary,fontFamily:"ManropeSemi"}}>{t.tabSchedule}</Text>
                 <AppIcon name="calendar-outline" color={showWeek?COLORS.success:COLORS.textPrimary} size={22}/>
               </Pressable>
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </PaperSheet>}
       <TaskEditorModal
         task={null}
         creating={creatingTask}
@@ -748,8 +744,8 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
     alignItems: "center",
   },
   noMatchText: {
-    color: COLORS.textMuted,
-    fontFamily: "Manrope", fontSize: 14,
+    color: COLORS.textSecondary, textAlign:"center", paddingHorizontal:16,
+    fontFamily:"Gelasio", fontSize:21, lineHeight:28,
   },
   sectionHeader: {
     flexDirection: "row",

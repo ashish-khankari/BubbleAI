@@ -1,3 +1,4 @@
+import {AssistantEntry} from "../../src/components/AssistantPanel";
 import {paperStyles} from "../../src/components/usePaper";
 import React, { useMemo, useState } from "react";
 import {
@@ -7,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import {Illustration} from "../../src/components/LivingSky";
 import { SkyHeader } from "../../src/components/SkyHeader";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
@@ -198,6 +200,7 @@ export default function ScheduleScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        <AssistantEntry page="move"/>
         {/* Tap the month to switch between a full grid and the selected week. */}
         <View style={styles.calendarCard}>
           <View style={styles.monthNav}>
@@ -339,6 +342,7 @@ export default function ScheduleScreen() {
 
         {selectedTasks.length === 0 ? (
           <View style={styles.emptyDayCard}>
+            <Illustration scene="boat" size={108}/>
             <Text style={styles.emptyDayText}>{t.nothingOnDate}</Text>
           </View>
         ) : (
@@ -597,8 +601,7 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
     marginBottom: SPACING.lg,
   },
   emptyDayText: {
-    color: COLORS.textMuted,
-    fontFamily: "Manrope", fontSize: 14,
+    fontFamily:"Gelasio",fontSize:21,lineHeight:28,textAlign:"center",color:COLORS.textSecondary,
   },
   timelineWrap: {
     marginBottom: SPACING.md,

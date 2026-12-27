@@ -9,6 +9,19 @@
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <queries>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
     <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
   </queries>
+  <application>
+    <activity android:name=".ShareReviewActivity" android:exported="true" android:noHistory="true"
+      android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="text/plain"/>
+        <data android:mimeType="image/*"/>
+      </intent-filter>
+    </activity>
+    <receiver android:name=".AssistantReceiver" android:exported="false"/>
+  </application>
 </manifest>

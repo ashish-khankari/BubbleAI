@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {AppState, StyleSheet, View, type ViewProps} from "react-native";
 import {useIsFocused} from "@react-navigation/native";
 import {requireNativeViewManager} from "expo-modules-core";
@@ -10,6 +10,11 @@ export const ground = "#FDFAF1";
 export type Coast = "day"|"dusk"|"night";
 type Scene = Coast|"voice"|"splash"|"flowers"|"chai"|"boat"|"plane";
 const Print = requireNativeViewManager<ViewProps & {scene:Scene; running:boolean}>("BubbleOverlay");
+
+// The launch scene lives outside the navigation stack and has no focused route.
+export function LaunchScene() {
+  return <Print scene="splash" running style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}/>;
+}
 
 export function Illustration({scene,size,paused=false}:{scene:Scene;size?:number;paused?:boolean}) {
   const focused=useIsFocused();
@@ -37,13 +42,21 @@ export function LivingSky({sky,height,width,celebration=0,paused,banner,scene=co
   const reduced=useReducedMotion();
   const {moon,sun}=sky;
   const night=scene==="night";
-  const [flight,setFlight]=useState(false);
+  const focused=useIsFocused();
+  const seen=useRef(celebration);
+  const [flight,setFlight]=useState(0);
   useEffect(()=>{
-    if (!celebration || reduced) return;
-    setFlight(true);
-    const timer=setTimeout(()=>setFlight(false),1000);
+    const changed=seen.current!==celebration;
+    seen.current=celebration;
+    if (!focused || reduced || !celebration) {
+      setFlight(0);
+      return;
+    }
+    if (!changed) return;
+    setFlight(celebration);
+    const timer=setTimeout(()=>setFlight(0),1000);
     return ()=>clearTimeout(timer);
-  },[celebration,reduced]);
+  },[celebration,reduced,focused]);
   // Map the visible sky to the space beside the heading. The viewport for a
   // full-height voice session is anchored to the bottom shoreline.
   const h=banner?height:Math.min(height,width*.66);
@@ -60,7 +73,7 @@ export function LivingSky({sky,height,width,celebration=0,paused,banner,scene=co
           opacity={moon.visibility*(night?1:.7)}
           transform={`translate(${x(moon.x)} ${y(moon.y)}) rotate(${moon.rotation}) scale(${r*.014}) translate(-50 -50)`}/>}
       </Svg>
-      {flight && <Animated.View entering={FadeIn.duration(180)} exiting={FadeOutUp.duration(640)}
+      {flight > 0 && <Animated.View key={flight} entering={FadeIn.duration(180)} exiting={FadeOutUp.duration(640)}
         style={{position:"absolute",right:width*.16,bottom:h*.14}}>
         <Illustration scene="plane" size={86}/>
       </Animated.View>}

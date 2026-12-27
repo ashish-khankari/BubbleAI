@@ -475,7 +475,7 @@ function makeAudioBody(seconds = 1) {
   return { ...context, consent:true, audio:data.toString("base64") };
 }
 
-function audioHarness(spoken: unknown) {
+function audioHarness(spoken: unknown,extra:Record<string,unknown>={}) {
   let calls = 0;
   const logs: SafeLogEntry[] = [];
   const handler = createCoreHandler({
@@ -491,7 +491,7 @@ function audioHarness(spoken: unknown) {
           transcript:spoken, intent:"create_task", reject_reason:null, confidence:0.98,
           needs_clarification:false, target:null, tasks:[{
             title:"Call Ravi", due:"2026-12-06T10:00:00+05:30", notes:null, priority:"normal",
-          }],
+          }],...extra,
         }};
       }
     }
@@ -574,4 +574,103 @@ test("Worker routes audio to the speech model and keeps typed messages on the or
   assert.equal(urls.length,2);
   assert.match(urls[0],/gemini-3\.1-flash-lite:generateContent$/);
   assert.match(urls[1],/text-model:generateContent$/);
+});
+
+import {stepAccess,day,identity,type Ledger,type Identity} from "../src/access.js";
+import {requestSchema,validateResult} from "../src/assistant.js";
+const person:Identity={id:"user:demo",guest:false,paidStart:0,paidEnd:0};
+const instant=Date.UTC(2026,6,3,13,15);
+test("A trial starts explicitly, resets only voice on its anniversary and expires once",()=>{
+  const data:Ledger={tickets:{}};
+  const status=stepAccess(data,person,{action:"status"},instant);
+  assert.equal(status.role,"free");assert.equal(status.eligible,true);
+  const trial=stepAccess(data,person,{action:"start"},instant);
+  assert.equal(trial.end,instant+7*day);
+  assert.deepEqual(trial.remaining,{voice:7,text:7,image:3,brief:7,follow:5,memory:5,move:3});
+  for(let i=0;i<7;i++){
+    const key="trial-voice-"+i;
+    assert.equal(stepAccess(data,person,{action:"reserve",tool:"voice",key},instant).error,"");
+    stepAccess(data,person,{action:"finish",key},instant);
+  }
+  const reserve={action:"reserve",key:"trial-voice-8",tool:"voice"} as const;
+  assert.equal(stepAccess(data,person,reserve,instant+day-1).error,"limit");
+  stepAccess(data,person,{action:"reserve",key:"trial-image-8",tool:"image"},instant);
+  stepAccess(data,person,{action:"finish",key:"trial-image-8"},instant);
+  const next=stepAccess(data,person,reserve,instant+day);
+  assert.equal(next.remaining.voice,6);assert.equal(next.remaining.image,2);
+  assert.equal(stepAccess(data,person,{action:"start"},instant+2*day).end,trial.end);
+  const expired=stepAccess(data,person,{action:"start"},trial.end);
+  assert.equal(expired.eligible,false);assert.equal(expired.role,"free");assert.equal(expired.remaining.voice,0);
+});
+test("Guest samples survive restarts, retries cannot double-charge, failed slots release",()=>{
+  const data:Ledger={tickets:{}},guest={...person,guest:true};
+  assert.equal(stepAccess(data,guest,{action:"start"},instant).role,"guest");
+  const op={action:"reserve",key:"sample-voice-1",tool:"voice"} as const;
+  assert.equal(stepAccess(data,guest,{...op,tool:"text"},instant).error,"limit");
+  assert.equal(stepAccess(data,guest,op,instant).remaining.voice,2);
+  assert.equal(stepAccess(data,guest,op,instant).error,"duplicate");
+  assert.equal(stepAccess(data,guest,{action:"release",key:op.key},instant).remaining.voice,3);
+  for(let i=0;i<3;i++){
+    const key=op.key+i;
+    stepAccess(data,guest,{...op,key},instant);
+    stepAccess(data,guest,{action:"finish",key},instant);
+  }
+  assert.equal(stepAccess(data,guest,op,instant+80*day).error,"limit");
+});
+test("Premium periods and a single local briefing per day",()=>{
+  const data:Ledger={tickets:{}};
+  const paid={...person,paidStart:instant,paidEnd:instant+30*day};
+  const op={action:"reserve",key:"morning-brief-1",tool:"brief",localDay:"2026-07-03"} as const;
+  const res=stepAccess(data,paid,op,instant);
+  assert.equal(res.remaining.voice,200);assert.equal(res.remaining.brief,0);
+  assert.equal(stepAccess(data,paid,{...op,key:op.key+"2"},instant).error,"limit");
+  stepAccess(data,paid,{...op,action:"finish"},instant);
+  assert.equal(stepAccess(data,paid,{...op,key:op.key+"2"},instant+21*3600000).error,"limit");
+  assert.equal(stepAccess(data,paid,{...op,key:op.key+"3",localDay:"2026-07-04"},instant+day).error,"");
+  assert.equal(stepAccess(data,paid,{action:"start"},paid.paidEnd).role,"free");
+});
+test("Assistant refuses invented sources and slots",()=>{
+  const time="2027-04-26T10:00:00+05:30";
+  const input=requestSchema.parse({tool:"move",language:"mr",zone:"Asia/Kolkata",now:time,choices:[time],
+    tasks:[{id:"a",title:"Test",due:null,status:"pending",priority:"normal"}]});
+  assert.throws(()=>validateResult(input,{moves:[{id:"b",time}]}));
+  assert.throws(()=>validateResult(input,{moves:[{id:"a",time:"bad"}]}));
+  assert.throws(()=>validateResult({...input,tool:"memory"},{summary:"Test",ids:["b"]}));
+  assert.throws(()=>validateResult({...input,tool:"follow"},{question:"Done?",time:"bad"}));
+  assert.throws(()=>validateResult({...input,tool:"image"},{items:[]}));
+  assert.deepEqual(validateResult(input,{moves:[{id:"a",time}]}),{moves:[{id:"a",time}]});
+});
+test("No plan or account can be selected with unsigned request headers",async()=>{
+  const req=new Request("https://bubble.example/access",{headers:{"X-Install-Id":"inst_"+"1".repeat(32),"X-Role":"premium"}});
+  assert.equal((await identity(req,"example")).guest,true);
+  req.headers.set("Authorization","Bearer invalid");
+  await assert.rejects(identity(req,"example"));
+});
+
+test("Spoken assistant routes need review, never create tasks or expose the transcript in logs",async()=>{
+  const speech="रवी बरोबर काय बाकी आहे";
+  for(const assistant of ["memory","move","brief","follow"]){
+    const h=audioHarness(speech,{assistant,intent:"reject",tasks:[],reject_reason:"not_a_task"});
+    const reply=await h.post(makeAudioBody());
+    assert.deepEqual(reply.body,{transcript:speech,assistant,intent:"assistant"});
+    assert.equal(JSON.stringify(h.logs).includes(speech),false);
+  }
+  const follow=await audioHarness("Call Ravi and check again later",{assistant:"after_save"}).post(makeAudioBody());
+  assert.equal(follow.body.followUp,true);
+});
+test("Worker guest access cannot start a trial or incur image costs",async()=>{
+  const {UsageLedger}=await import("../src/access.js");
+  let state:Ledger|undefined;
+  const obj=new UsageLedger({
+    storage:{async get(){return state},async put(key,value){state=value}},
+    blockConcurrencyWhile:async fn=>fn()
+  });
+  const env={GEMINI_API_KEY:"test",FIREBASE_PROJECT:"demo",USAGE:{idFromName:(name:string)=>name,get:()=>obj}};
+  const send=(path:string,data:unknown)=>worker.fetch(new Request("https://example.test/"+path,{
+    method:"POST",headers:{"X-Install-Id":"inst_"+"1".repeat(32)},body:JSON.stringify(data)
+  }),env);
+  const access=await (await send("access",{start:true})).json() as {role:string};
+  assert.equal(access.role,"guest");
+  assert.equal((await send("assist",{tool:"image",language:"en",now:new Date().toISOString(),zone:"Asia/Kolkata",image:"/9j/AAAA"})).status,429);
+  assert.deepEqual(state?.tickets,{});
 });

@@ -1,11 +1,15 @@
+import {useAssistant} from "../context/AssistantContext";
+import {parseNaturalDueDate} from "../domain/dateParser";
+import {AssistantEntry} from "./AssistantPanel";
+import {usePaperDialog} from "./PaperDialog";
+import {PaperSheet} from "./PaperSheet";
+import {Feedback} from "./Feedback";
 import {DeleteSheet} from "./DeleteSheet";
 import {paperStyles} from "./usePaper";
 import { ModePicker } from "./ReminderSettings";
 import type { AlertMode } from "../types";
 import React, { useEffect, useState } from "react";
 import {
-  Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -80,6 +84,7 @@ export function TaskEditorModal({
   onSave,
   onDelete,
 }: Props) {
+  const showDialog=usePaperDialog();
   const [COLORS, styles] = useStyles();
   const { t, uiLocale, settings } = useApp();
   const [checkingTime,setCheckingTime] = useState(false);
@@ -125,6 +130,7 @@ export function TaskEditorModal({
 
   const [deleting,setDeleting]=useState(false);
   useEffect(()=>setDeleting(false),[task?.id,isOpen]);
+  const assistant=useAssistant();
   if (!isOpen) return null;
 
   const applyPresetDue = (
@@ -160,6 +166,11 @@ export function TaskEditorModal({
 
   const applyNaturalDueText = async () => {
     if (!dueQuickText.trim() || checkingTime) return null;
+    if(!assistant.access?.remaining.text||assistant.failed){
+      const iso=parseNaturalDueDate(dueQuickText,new Date(),timezone).dueIso;
+      if(!iso){showDialog(t.dueLabel,"Choose a time or try tomorrow at 5 PM.");return null}
+      setDue(iso);setDueQuickText("");return iso;
+    }
     const id=++requestId.current;
     setCheckingTime(true);
     const result=await parseVoiceTranscript({
@@ -171,7 +182,7 @@ export function TaskEditorModal({
     const iso=result.kind==="parsed" && result.response.intent==="create_task" &&
       result.response.tasks.length===1 && result.response.tasks[0].due;
     if (!iso) {
-      Alert.alert(t.dueLabel, result.kind==="unavailable"
+      showDialog(t.dueLabel, result.kind==="unavailable"
         ? "AI is unavailable. Try again or choose a preset time."
         : "Please give one date or time, for example tomorrow at 5 PM.");
       return null;
@@ -184,7 +195,7 @@ export function TaskEditorModal({
   const handleSave = async () => {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      Alert.alert(t.titleLabel, t.titlePlaceholder);
+      showDialog(t.titleLabel, t.titlePlaceholder);
       return;
     }
     if (checkingTime) return;
@@ -213,17 +224,10 @@ export function TaskEditorModal({
   const handleDelete=()=>setDeleting(true);
 
   return (
-    <Modal
-      visible={isOpen}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <PaperSheet close={onClose} style={{height:"94%"}}>
       {deleting && task && <DeleteSheet title={task.title} cancel={()=>setDeleting(false)}
         confirm={()=>{setDeleting(false);onClose();void onDelete(task);}}/>}
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
+
           <View style={styles.header}>
             <Text style={styles.headerTitle}>
               {isCreateMode ? t.newTaskTitle : t.editTaskTitle}
@@ -243,6 +247,7 @@ export function TaskEditorModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
+            {task&&task.status!=="completed"&&<AssistantEntry page="follow" target={task.id} before={onClose}/>}
             {task?.rawTranscript && (
               <Text style={styles.transcriptNote}>
                 {t.spokenPrefix}: "{task.rawTranscript}"
@@ -476,14 +481,11 @@ export function TaskEditorModal({
               accessibilityRole="button"
               accessibilityLabel={isCreateMode ? "Create task" : "Save task changes"}
             >
-              <Text style={styles.saveText}>
-                {checkingTime ? "…" : isCreateMode ? t.addTask : t.save}
-              </Text>
+              {checkingTime ? <Feedback kind="working"/> :
+                <Text style={styles.saveText}>{isCreateMode ? t.addTask : t.save}</Text>}
             </Pressable>
           </View>
-        </View>
-      </View>
-    </Modal>
+    </PaperSheet>
   );
 }
 
@@ -491,30 +493,6 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   titleField: {
     backgroundColor: COLORS.bgSubtle, borderColor: COLORS.borderStrong, borderWidth:1,
     fontSize:20,fontFamily: "ManropeSemi",minHeight:62,
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(4, 6, 19, 0.78)",
-    justifyContent: "flex-end",
-  },
-  sheet: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: RADII.xxl,
-    borderTopRightRadius: RADII.xxl,
-    borderTopWidth: 1,
-    borderColor: COLORS.specular,
-    height: "94%",
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.xl,
-  },
-  handle: {
-    alignSelf: "center",
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.surfaceHigh,
-    marginBottom: SPACING.md,
   },
   header: {
     flexDirection: "row",
@@ -524,12 +502,13 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   },
   headerTitle: {
     color: COLORS.textPrimary,
-    fontSize: 27,
+    flexShrink: 1,
+    fontSize: 26,
     fontFamily: "Gelasio",
     letterSpacing: -0.4,
   },
   closeBtn: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceElevated,
     justifyContent: "center",

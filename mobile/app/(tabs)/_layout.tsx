@@ -1,10 +1,14 @@
 import React from "react";
+import {useReducedMotion} from "react-native-reanimated";
+import {usePaper} from "../../src/components/usePaper";
 import { Tabs } from "expo-router";
 import { useApp } from "../../src/context/AppContext";
 import { FloatingDock } from "../../src/components/FloatingDock";
 import { TaskEditorModal } from "../../src/components/TaskEditorModal";
 
 export default function TabsLayout() {
+  const c=usePaper();
+  const reduced=useReducedMotion();
   const {
     t,
     settings,
@@ -20,6 +24,8 @@ export default function TabsLayout() {
         tabBar={(props) => <FloatingDock {...props} />}
         screenOptions={{
           headerShown: false,
+          sceneStyle:{backgroundColor:c.bg},
+          animation:reduced?"none":"fade",
         }}
       >
         <Tabs.Screen name="index" options={{ title: t.tabTasks }} />

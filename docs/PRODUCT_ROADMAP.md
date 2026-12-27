@@ -1,5 +1,7 @@
 # Bubble AI · Feature roadmap and freemium plan
 
+> The [assistant implementation and release checklist](ASSISTANT.md) supersedes the earlier AI quotas and feature proposals below. The seven-day trial is opt-in. Payment integration remains deferred.
+
 **Scope** · Android tester build and proposed subscription experiments. The app calls the paid tier **Premium**. Earlier estimates below use **Pro** for the same tier.
 
 Launch the current experience free. Let people capture a task in the language they speak before asking them to create an account. Keep reliable reminders, multilingual accuracy and corrections available to everyone. Give people reasons to upgrade through higher usage, planning, personalization and automation.
@@ -9,7 +11,7 @@ Launch the current experience free. Let people capture a task in the language th
 | Billing | **Chosen.** Direct Google Play Billing for Premium. Purchases and subscription quotas are disabled in the tester build. |
 | India | **Recommended for testing.** ₹99/month. The original ₹79/month remains a possible introductory price. |
 | Other countries | **Target.** US$4/month, with local prices reviewed in Play Console. |
-| Free voice quota | **Proposed.** 30 commands/month. Five per month was considered too restrictive. |
+| Free voice quota | Basic speech and manual tasks remain free. A signed-in user may activate 7 AI voice commands per trial day for seven days. |
 | Accounts | **Implemented locally.** Guest access, Google, username/password and email/password sign-in. Device testing and rollout pending. |
 | Release status | The Cloudflare voice and text routes and Firestore backup rules are deployed. Accounts, backup and the plan preview await Android rollout. Username recovery remains disabled until the function is deployed. Quota enforcement and Google Play Billing remain pending. |
 

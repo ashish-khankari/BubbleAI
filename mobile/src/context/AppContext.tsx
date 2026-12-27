@@ -1,3 +1,6 @@
+import {clearAssistant} from "../services/assistant";
+import {matchesPreview} from "../domain/assistant";
+import {getDatabase} from "../db/database";
 import React, {
   createContext,
   useCallback,
@@ -88,6 +91,7 @@ import {currentOwner} from "../services/cloud";
 interface AppContextValue {
   ready: boolean;
   clockTick: number;
+  completionCount: number;
   tasks: TaskWithComputed[];
   nearDueTasks: TaskWithComputed[];
   sections: TaskSectionData[];
@@ -134,6 +138,7 @@ interface AppContextValue {
   triggerUndo: () => Promise<void>;
   dismissRejectionBanner: () => void;
   openTaskEditor: (task: TaskWithComputed | null) => void;
+  moveTasks:(items:{id:string;version:string;time:string}[])=>Promise<void>;
   createManualTask: (input: {
     title: string;
     due: string | null;
@@ -192,6 +197,7 @@ const EMPTY_STATS: TesterStats = {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [rawTasks, setRawTasks] = useState<Task[]>([]);
+  const [completionCount, setCompletionCount] = useState(0);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [permissions, setPermissions] = useState<PermissionStatusMap>({
@@ -315,6 +321,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [getReminderOpts]
   );
 
+  // Only explicit local completions trigger the animation, never a list
+  // refresh, a cloud restore, or an edit to an already completed task.
+  const onTaskCompleted = useCallback((task: Task) => {
+    setCompletionCount(count => count + 1);
+    return spawnNextRecurrenceIfNeeded(task);
+  }, [spawnNextRecurrenceIfNeeded]);
+
   const tasks = useMemo(() => {
     const now = new Date(clockTick);
     return rawTasks.map((tItem) => withComputedStale(tItem, now));
@@ -437,17 +450,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const pushUndo = useCallback((label: string, revert: () => Promise<void>) => {
+  const pushUndo = useCallback((label: string, revert: () => Promise<void>,followId?:string) => {
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
     }
     const entry: UndoEntry = {
+      followId,
       id: Crypto.randomUUID(),
       label,
       expiresAtMs: Date.now() + 5_000,
       revert,
     };
     setUndoEntry(entry);
+    BubbleOverlay.feedback(true);
     undoTimerRef.current = setTimeout(() => {
       setUndoEntry((curr) => (curr?.id === entry.id ? null : curr));
     }, 5_000);
@@ -559,6 +574,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (audioResult && !voiceAllowed.current) return;
       const pending: PendingConfirmation = {
+        followUp:audioResult?JSON.parse(audioResult).followUp===true:false,
         id: Crypto.randomUUID(),
         source,
         transcript: transcript.trim(),
@@ -676,12 +692,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await recordTesterEvent("tap_to_saved", elapsedMs);
 
         const totalTouched = createdList.length + updatedBeforeList.length;
-        undoLabel =
-          createdList.length === 0 && updatedBeforeList.length > 0
-            ? `Updated "${primaryTask?.title ?? "task"}"`
-            : totalTouched > 1
-            ? `Added ${totalTouched} tasks`
-            : `Added "${primaryTask?.title ?? "task"}"`;
+        const title = primaryTask?.title ?? "task";
+        undoLabel = totalTouched > 1
+          ? {en:`Saved ${totalTouched} tasks`,hi:`${totalTouched} काम सेव हुए`,mr:`${totalTouched} कामे सेव्ह झाली`}[uiLocale]
+          : createdList.length === 0
+          ? {en:`Updated “${title}”`,hi:`“${title}” अपडेट हुआ`,mr:`“${title}” अपडेट केले`}[uiLocale]
+          : {en:`Saved “${title}”`,hi:`“${title}” सेव हुआ`,mr:`“${title}” सेव्ह केले`}[uiLocale];
 
         pushUndo(undoLabel, async () => {
           for (const t of createdList) {
@@ -693,7 +709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const restoredNotif = await syncTaskReminder(prev, getReminderOpts());
             await updateTask(prev.id, { notificationId: restoredNotif });
           }
-        });
+        },pending.followUp?primaryTask?.id:undefined);
       } else if (
         (response.intent === "update_status" ||
           response.intent === "reschedule") &&
@@ -721,7 +737,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               before.status !== "completed" &&
               updated.status === "completed"
             ) {
-              rolledOver = await spawnNextRecurrenceIfNeeded(updated);
+              rolledOver = await onTaskCompleted(updated);
             }
           }
           await recordTesterEvent("tap_to_saved", elapsedMs);
@@ -760,7 +776,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return primaryTask;
     },
-    [pushUndo, reloadTasksAndStats]
+    [pushUndo, reloadTasksAndStats, onTaskCompleted, uiLocale]
   );
 
   const cancelPendingConfirmation = useCallback(() => {
@@ -854,6 +870,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [reloadTasksAndStats]
   );
 
+  async function moveTasks(items:{id:string;version:string;time:string}[]){
+    const db=await getDatabase(),owner=currentOwner();
+    const before:Task[]=[],after:Task[]=[];
+    async function commit(undo=false){
+      await db.withExclusiveTransactionAsync(async tx=>{
+        const all=await listAllTasks(tx);
+        if(owner!==currentOwner()||(!undo&&!matchesPreview(all,items,Date.now())))throw Error("changed");
+        for(const [i,item] of items.entries()){
+          const task=all.find(t=>t.id===item.id);
+          if(!task||(undo&&task.updatedAt!==after[i].updatedAt))throw Error("changed");
+          const update={...task,due:undo?before[i].due:item.time,updatedAt:new Date().toISOString()};
+          if(!undo){before.push(task);after.push(update)}
+          await restoreTaskSnapshot(update,tx);
+        }
+      });
+      try{
+        for(const task of undo?before:after){
+          if(currentOwner()!==owner)break;
+          const updated=await getTaskById(task.id);
+          if(updated&&updated.due===task.due){
+            const token=await syncTaskReminder(updated,getReminderOpts());
+            await db.runAsync("UPDATE tasks SET notification_id=? WHERE id=? AND updated_at=?",token??null,task.id,updated.updatedAt);
+          }
+        }
+      }finally{await reloadTasksAndStats()}
+    }
+    await commit();
+    pushUndo("Moved "+items.length+" reminders",()=>commit(true).catch(()=>setRejectionBanner("Tasks changed. Review the current times.")));
+  }
+
   const createManualTask = useCallback(
     async (input: {
       title: string;
@@ -900,12 +946,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const notifId = await syncTaskReminder(updated, getReminderOpts());
         await updateTask(updated.id, { notificationId: notifId });
         if (before.status !== "completed" && nextStatus === "completed") {
-          await spawnNextRecurrenceIfNeeded(updated);
+          await onTaskCompleted(updated);
         }
       }
       await reloadTasksAndStats();
     },
-    [getReminderOpts, reloadTasksAndStats, spawnNextRecurrenceIfNeeded]
+    [getReminderOpts, reloadTasksAndStats, onTaskCompleted]
   );
 
   const snoozeTask = useCallback(
@@ -961,7 +1007,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (enabled) {
-        if (!voiceAllowed.current && !await setVoiceEnabled(true)) return false;
+        if (!await requestMicrophonePermission()) return false;
         const hasOverlay = await BubbleOverlay.hasOverlayPermission();
         if (!hasOverlay) {
           waitingForOverlay.current = true;
@@ -1013,7 +1059,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const notifId = await syncTaskReminder(updated, getReminderOpts());
         await updateTask(updated.id, { notificationId: notifId });
         if (before.status !== "completed" && nextStatus === "completed") {
-          rolledOver = await spawnNextRecurrenceIfNeeded(updated);
+          rolledOver = await onTaskCompleted(updated);
         }
       }
 
@@ -1036,7 +1082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       await reloadTasksAndStats();
     },
-    [getReminderOpts, pushUndo, reloadTasksAndStats, spawnNextRecurrenceIfNeeded]
+    [getReminderOpts, pushUndo, reloadTasksAndStats, onTaskCompleted]
   );
 
   const deleteTaskWithUndo = useCallback(
@@ -1110,7 +1156,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const notifId = await syncTaskReminder(updated, getReminderOpts());
         await updateTask(updated.id, { notificationId: notifId });
         if (before.status !== "completed" && patch.status === "completed") {
-          rolledOver = await spawnNextRecurrenceIfNeeded(updated);
+          rolledOver = await onTaskCompleted(updated);
         }
       }
 
@@ -1130,7 +1176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEditingTask(null);
       await reloadTasksAndStats();
     },
-    [getReminderOpts, pushUndo, reloadTasksAndStats, spawnNextRecurrenceIfNeeded]
+    [getReminderOpts, pushUndo, reloadTasksAndStats, onTaskCompleted]
   );
 
   const deleteAllUserData = useCallback(async () => {
@@ -1144,6 +1190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBubbleRunning(false);
     }
     await cancelAllAppNotifications();
+    await clearAssistant();
     await wipeAllLocalData();
     setRawTasks([]);
     setPendingConfirmation(null);
@@ -1160,7 +1207,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const perms = await refreshPermissions();
     if (waitingForOverlay.current && AppState.currentState === "active") {
       waitingForOverlay.current = false;
-      if (perms.overlay && voiceAllowed.current) await setBubbleEnabled(true).catch(() => false);
+      if (perms.overlay) await setBubbleEnabled(true).catch(() => false);
     }
     // Re-promote the bubble service while we're in the foreground. Android only grants the
     // microphone foreground-service type in this state, so this repairs a bubble that was
@@ -1434,6 +1481,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value: AppContextValue = {
     ready,
     clockTick,
+    completionCount,
     tasks,
     nearDueTasks,
     sections,
@@ -1468,7 +1516,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     triggerUndo,
     dismissRejectionBanner: () => setRejectionBanner(null),
     openTaskEditor: setEditingTask,
-    createManualTask,
+    createManualTask,moveTasks,
     toggleTaskComplete,
     setTaskStatus,
     snoozeTask,

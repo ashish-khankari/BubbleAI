@@ -7,11 +7,12 @@ import {AccountScreen} from "../src/components/AccountScreen";
 import {PermissionTour} from "../src/components/PermissionTour";
 import {WelcomeSky, Example} from "../src/components/Welcome";
 import {Glyph} from "../src/components/SkyFrame";
-import {COLORS as c} from "../src/constants/theme";
+import {paperStyles} from "../src/components/usePaper";
 import {useApp} from "../src/context/AppContext";
 import {accountCopy} from "../src/i18n/onboarding";
 
 export default function OnboardingScreen() {
+  const [c,s]=useStyles();
   const {uiLocale,settings} = useApp();
   const router = useRouter();
   const {width,height} = useWindowDimensions();
@@ -55,7 +56,7 @@ export default function OnboardingScreen() {
   </SafeAreaView>;
 }
 
-const s=StyleSheet.create({
+const useStyles=paperStyles(c=>StyleSheet.create({
   safe:{flex:1,backgroundColor:c.bg},
   body:{flexGrow:1,paddingHorizontal:23,paddingVertical:22,gap:16,justifyContent:"flex-start",
     width:"100%",alignSelf:"center",maxWidth:510},
@@ -67,4 +68,4 @@ const s=StyleSheet.create({
   next:{minHeight:58,borderRadius:32,backgroundColor:c.accent,flexDirection:"row",justifyContent:"center",
     alignItems:"center",paddingHorizontal:16,gap:10},
   buttonText:{color:c.bg,fontSize:17,fontFamily: "ManropeBold",flexShrink:1},
-});
+}));

@@ -2,6 +2,7 @@ import {paperStyles} from "./usePaper";
 import {Illustration} from "./LivingSky";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 
 import { useApp } from "../context/AppContext";
 import { AppIcon } from "./AppIcon";
@@ -21,11 +22,12 @@ const samples = {
 
 export function EmptyState({ bubbleRunning, onEnableBubble, onTryExample }: Props) {
   const [c, s] = useStyles();
+  const reduced = useReducedMotion();
   const { t, uiLocale, settings } = useApp();
   const locale = settings.language === "hi-IN" ? "hi" : settings.language === "mr-IN" ? "mr" : uiLocale;
   return (
     <View>
-      <View style={s.scene}>
+      <Animated.View entering={reduced ? undefined : FadeInDown.duration(240)} style={s.scene}>
         <Illustration scene="chai" size={142}/>
         <Text style={s.title}>{uiLocale==="en"?<>A quiet <Text style={{fontFamily:"GelasioItalic",color:c.accentText}}>day.</Text></>:t.emptyTitle}</Text>
         <Text style={s.body}>{bubbleRunning ? t.emptyBodyRunning : t.emptyBodyStopped}</Text>
@@ -36,7 +38,7 @@ export function EmptyState({ bubbleRunning, onEnableBubble, onTryExample }: Prop
             <Text style={s.action}>{t.enableFloatingMic}</Text>
           </Pressable>
         )}
-      </View>
+      </Animated.View>
       <VoicePalette />
       <Text style={s.label}>{{en:"Try a reminder",hi:"एक रिमाइंडर आज़माएँ",mr:"एक आठवण वापरून पाहा"}[uiLocale]}</Text>
       {samples[locale].map((example,i) => (

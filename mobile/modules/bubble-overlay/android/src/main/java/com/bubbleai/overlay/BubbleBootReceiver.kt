@@ -29,6 +29,7 @@ class BubbleBootReceiver : BroadcastReceiver() {
 
     // Always restore scheduled task reminders even if the floating bubble is turned off
     TaskReminderScheduler.rescheduleAllPending(context)
+    runCatching { AssistantReceiver.sync(context) }
 
     if (!isBootOrUpdate) return
     if (!BubbleOverlayState.isEnabled(context)) return

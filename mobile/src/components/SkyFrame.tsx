@@ -4,7 +4,9 @@ import {StatusBar} from "expo-status-bar";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useIsFocused} from "@react-navigation/native";
 import {type SharedValue} from "react-native-reanimated";
-import Svg, {Circle, Path, Rect} from "react-native-svg";
+import {Wordmark} from "./Wordmark";
+import {usePaper} from "./usePaper";
+import Svg, {Path, Rect} from "react-native-svg";
 import {skyAt} from "../domain/sky";
 import {useApp} from "../context/AppContext";
 import {ground, LivingSky} from "./LivingSky";
@@ -43,20 +45,17 @@ export function SkyFrame({sky,menu,action,children,footer,burst,level,paused}:{
   sky:ReturnType<typeof skyAt>;menu?:()=>void;action:React.ReactNode;children:React.ReactNode;
   footer:React.ReactNode;burst?:number;level?:SharedValue<number>;paused?:boolean;
 }){
+  const c=usePaper();
   const {t}=useApp();
   const {width,height}=useWindowDimensions();
   const insets=useSafeAreaInsets();
   const focused=useIsFocused();
   const [size,setSize]=useState({width,height:height-100});
   const brand=<View style={frame.brand}>
-    <Svg width={30} height={30} viewBox="0 0 30 30">
-      <Circle cx={12} cy={17} r={9} fill="none" stroke={sky.ink} strokeWidth={5}/>
-      <Circle cx={24} cy={5} r={4.5} fill="#E64D1E"/>
-    </Svg>
-    <Text style={[frame.word,{color:sky.ink}]}>Bubble AI</Text>
+    <Wordmark size={23} ink={sky.ink}/>
     {menu && <Glyph name="menu" size={18} ink={sky.ink}/>}
   </View>;
-  return <View style={{flex:1,backgroundColor:ground}}>
+  return <View style={{flex:1,backgroundColor:c.bg}}>
     {focused && <StatusBar style={sky.night?"light":"dark"} backgroundColor="transparent"/>}
     <View style={{flex:1,overflow:"hidden"}} onLayout={({nativeEvent:{layout}})=>setSize({width:layout.width,height:layout.height})}>
       <LivingSky width={size.width} height={size.height} sky={sky} celebration={burst} voice={level} paused={paused}/>
@@ -67,7 +66,7 @@ export function SkyFrame({sky,menu,action,children,footer,burst,level,paused}:{
       </View>
       {children}
     </View>
-    <View style={[frame.footer,{paddingBottom:Math.max(18,insets.bottom+10)}]}>{footer}</View>
+    <View style={[frame.footer,{backgroundColor:c.bg,paddingBottom:Math.max(18,insets.bottom+10)}]}>{footer}</View>
   </View>;
 }
 
@@ -75,7 +74,6 @@ export const frame=StyleSheet.create({
   header:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",paddingHorizontal:24},
   actions:{flexDirection:"row",alignItems:"center",gap:7},
   brand:{flexDirection:"row",gap:7,alignItems:"center",minHeight:48},
-  word:{fontFamily: "ManropeBold",letterSpacing:-1.1,fontSize:24},
   circle:{minWidth:48,minHeight:48,borderRadius:26,borderWidth:0,justifyContent:"center",alignItems:"center"},
   pressed:{opacity:0.7,transform:[{scale:0.96}]},
   footer:{paddingHorizontal:22,flexDirection:"row",alignItems:"center",gap:14,paddingTop:10,backgroundColor:ground},

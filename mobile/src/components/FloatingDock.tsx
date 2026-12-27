@@ -1,10 +1,12 @@
 import {paperStyles} from "./usePaper";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import {Feedback} from "./Feedback";
+import {BubbleOverlay} from "bubble-overlay";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
-  Easing, FadeInDown,
+  Easing, FadeInDown, FadeOut, useReducedMotion,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -33,6 +35,8 @@ export function FloatingDock({
 }: BottomTabBarProps) {
   const [COLORS, styles] = useStyles();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const enter = reduced ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic));
   const {
     settings,
     t,
@@ -55,14 +59,14 @@ export function FloatingDock({
   const position = useSharedValue(state.index);
   const tabWidth = Math.max(0,navWidth - 12) / state.routes.length;
   useEffect(() => {
-    position.value = withSpring(state.index, {damping:22, stiffness:255, overshootClamping:true});
-  }, [state.index, position]);
+    position.value = reduced ? state.index : withSpring(state.index, {damping:22, stiffness:255, overshootClamping:true});
+  }, [state.index, position, reduced]);
   const glider = useAnimatedStyle(() => ({
     transform:[{translateX:position.value * tabWidth}],
   }));
 
   useEffect(() => {
-    if (listening) {
+    if (listening && !reduced) {
       pulseScale.value = withRepeat(
         withTiming(1.36, { duration: 1100, easing: Easing.out(Easing.cubic) }),
         -1,
@@ -71,7 +75,7 @@ export function FloatingDock({
     } else {
       pulseScale.value = 1;
     }
-  }, [listening, pulseScale]);
+  }, [listening, pulseScale, reduced]);
 
   const fabAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: fabScale.value }],
@@ -98,16 +102,16 @@ export function FloatingDock({
         <VoiceStudio initial={correction} close={() => setCorrection(null)} />
       )}
       {interpreting && !pendingConfirmation && (
-        <View accessibilityLiveRegion="polite" style={[styles.listenSheet,styles.errorRow]}>
-          <ActivityIndicator size="small" color={COLORS.accent}/>
-          <Text style={{color:COLORS.textPrimary}}>
+        <Animated.View entering={enter} accessibilityLiveRegion="polite" style={[styles.listenSheet,styles.errorRow]}>
+          <Feedback kind="working"/>
+          <Text style={styles.message}>
             {{en:"Gemini is checking your request…",hi:"Gemini आपकी बात समझ रहा है…",mr:"Gemini तुमचं म्हणणं समजून घेत आहे…"}[uiLocale]}
           </Text>
-        </View>
+        </Animated.View>
       )}
       {/* Floating Confirmation Card above dock when speaking in-app */}
       {pendingConfirmation && pendingConfirmation.source === "in_app" && (
-        <View style={styles.sheetSlot}>
+        <Animated.View key={pendingConfirmation.id} entering={enter} style={styles.sheetSlot}>
           <ConfirmationCard key={pendingConfirmation.id}
             pending={pendingConfirmation}
             onCorrect={() => {
@@ -116,14 +120,18 @@ export function FloatingDock({
             }}
             timezone={settings.timezone}
             onSaveNow={(id,modes) => {
-              commitPendingConfirmation(id,modes).catch(() => {});
+              commitPendingConfirmation(id,modes).catch(() => setErrorText({
+                en:"Couldn't confirm the change. Check your tasks.",
+                hi:"बदलाव की पुष्टि नहीं हुई। अपने काम जाँचें।",
+                mr:"बदलाची खात्री झाली नाही. तुमची कामे तपासा.",
+              }[uiLocale]));
             }}
             onCancel={cancelPendingConfirmation}
             onSelectCandidate={(cid, tid) => {
               selectClarificationCandidate(cid, tid).catch(() => {});
             }}
           />
-        </View>
+        </Animated.View>
       )}
 
       {/* Live Voice Listening Sheet */}
@@ -131,11 +139,12 @@ export function FloatingDock({
         <VoiceSky cancel={cancel} finish={finish}
           ready={micReady} text="" level={volumeLevel} start={tapMsRef.current}/>
       )}
-      {errorText && !listening && (
-        <Animated.View entering={FadeInDown.duration(190)} style={styles.listenSheet}>
+      {errorText && !listening && !interpreting && !pendingConfirmation && (
+        <Animated.View entering={enter} accessibilityLiveRegion="polite" style={styles.listenSheet}>
           <View style={styles.errorRow}>
+            <Feedback kind="error"/>
             <Text style={styles.errorText}>{errorText}</Text>
-            <Pressable onPress={() => setErrorText(null)} style={styles.cancelListenBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t.cancel} onPress={() => setErrorText(null)} style={styles.cancelListenBtn}>
               <AppIcon name="close" size={16} color={COLORS.textSecondary} />
             </Pressable>
           </View>
@@ -144,14 +153,14 @@ export function FloatingDock({
 
       {/* Floating Undo Toast */}
       {undoEntry && !pendingConfirmation && !listening && (
-        <View style={styles.sheetSlot}>
+        <Animated.View key={undoEntry.id} entering={enter} exiting={reduced?undefined:FadeOut.duration(125)} style={styles.sheetSlot}>
           <UndoToast
             entry={undoEntry}
             onUndo={() => {
               triggerUndo().catch(() => {});
             }}
           />
-        </View>
+        </Animated.View>
       )}
 
       {/* Sliding navigation and voice capture */}
@@ -172,6 +181,7 @@ export function FloatingDock({
                 canPreventDefault: true,
               });
               if (!isFocused && !event.defaultPrevented) {
+                BubbleOverlay.feedback();
                 navigation.navigate(route.name);
               }
             };
@@ -250,20 +260,21 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   sheetSlot: {
     marginBottom: SPACING.sm,
   },
+  message:{flex:1,fontFamily:"ManropeSemi",fontSize:14,lineHeight:21,color:COLORS.textPrimary},
   listenSheet: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.surface,
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.specular,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     marginBottom: SPACING.sm,
-    elevation: 14,
+    elevation: 6,
   },
   cancelListenBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.surfaceHigh,
     alignItems: "center",
     justifyContent: "center",
@@ -275,9 +286,9 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   },
   errorText: {
     flex: 1,
-    color: COLORS.warning,
-    fontFamily: "Manrope", fontSize: 13,
-    lineHeight: 18,
+    color: COLORS.textPrimary,
+    fontFamily: "Manrope", fontSize: 14,
+    lineHeight: 21,
   },
   dockRow: {
     flexDirection: "row",
@@ -311,8 +322,8 @@ const useStyles = paperStyles(COLORS => StyleSheet.create({
   },
   tabLabel: {
     color: COLORS.textMuted,
-    fontSize: 11,
-    fontFamily: "Manrope",
+    fontSize: 12,
+    fontFamily: "ManropeSemi",
   },
   tabLabelActive: {
     color: COLORS.textPrimary,
