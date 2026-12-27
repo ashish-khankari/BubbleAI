@@ -8,13 +8,17 @@ import android.os.Bundle
 import android.os.Binder
 import android.os.Process
 import com.bubbleai.identity.Accounts
+import com.bubbleai.identity.Production
 import com.google.android.gms.tasks.Tasks
 import java.util.concurrent.TimeUnit
 
 // Resolve credentials in the Firebase-owning process for a worker-thread upload.
 // This provider is private. Never persist a bearer token in overlay preferences.
 class VoiceIdentity: ContentProvider() {
-  override fun onCreate() = true
+  override fun onCreate():Boolean {
+    runCatching { Production.install() }
+    return true
+  }
   private var pending:Bundle?=null
   @Synchronized override fun call(method:String, arg:String?, extras:Bundle?):Bundle {
     check(Binder.getCallingUid()==Process.myUid())
@@ -40,6 +44,7 @@ class VoiceIdentity: ContentProvider() {
     }
     check(method=="voice")
     return Bundle().apply {
+      putString("appCheck",Tasks.await(Production.token(),15,TimeUnit.SECONDS))
       if(owner.isNotEmpty()) putString("token",Tasks.await(accounts.accessToken(owner),8,TimeUnit.SECONDS))
     }
   }

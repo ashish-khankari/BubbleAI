@@ -47,6 +47,7 @@ internal object AssistantBridge {
   fun authorize(c:Context,conn:HttpsURLConnection){
     val owner=state(c).getString("owner")
     val session=checkNotNull(c.contentResolver.call(Uri.parse("content://"+c.packageName+".voiceidentity"),"voice",owner,null))
+    conn.setRequestProperty("X-Firebase-AppCheck",checkNotNull(session.getString("appCheck")))
     if(owner.isNotEmpty())conn.setRequestProperty("Authorization","Bearer "+checkNotNull(session.getString("token")))
     conn.setRequestProperty("X-Request-Id",UUID.randomUUID().toString())
     conn.instanceFollowRedirects=false

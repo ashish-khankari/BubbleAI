@@ -1,3 +1,4 @@
+import {getAppIntegrityHeaders} from "./appIntegrity";
 import {requireNativeModule,requireOptionalNativeModule} from "expo-modules-core";
 import * as Crypto from "expo-crypto";
 import {getOrCreateInstallId} from "./installId";
@@ -12,9 +13,9 @@ export const assistantNative=requireNativeModule<{
 const firebase=requireOptionalNativeModule<{accessToken(uid:string):Promise<string>}>("BubbleAuth");
 export async function sessionHeaders(owner:string){
   if(owner!==currentOwner())throw Error("session");
-  const token=owner?await firebase?.accessToken(owner):null;
+  const [integrity,token]=await Promise.all([getAppIntegrityHeaders(),owner?firebase?.accessToken(owner):null]);
   if(owner!==currentOwner()||(owner&&!token))throw Error("session");
-  return {"X-Request-Id":Crypto.randomUUID(),"X-Local-Day":new Date().toLocaleDateString("sv-SE"),
+  return {...integrity,"X-Request-Id":Crypto.randomUUID(),"X-Local-Day":new Date().toLocaleDateString("sv-SE"),
     ...(token?{Authorization:"Bearer "+token}:{})};
 }
 export const events=new Set<()=>void>();

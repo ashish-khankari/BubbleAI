@@ -1,3 +1,4 @@
+import {getAppIntegrityHeaders} from "./appIntegrity";
 import {requireOptionalNativeModule} from "expo-modules-core";
 import {fetch as nativeFetch} from "expo/fetch";
 import type {Account} from "../domain/auth";
@@ -22,6 +23,9 @@ function project() {
 
 async function firebaseRequest(url:string, uid:string|null, method:string, body?:unknown) {
   const headers:Record<string,string>={Accept:"application/json","Cache-Control":"no-cache"};
+  // Additional protection for Firebase REST requests when available. Firestore
+  // rules and Auth remain required, even on phones without Play services.
+  if(url.startsWith("https://firestore.googleapis.com/"))Object.assign(headers,await getAppIntegrityHeaders().catch(()=>({})));
   if(body!==undefined) headers["Content-Type"]="application/json";
   if (uid) {
     if (!session || currentOwner()!==uid) throw new Error("session");

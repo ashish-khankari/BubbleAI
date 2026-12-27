@@ -15,6 +15,7 @@ export {UsageLedger} from "./access.js";
 export interface WorkerEnv {
   USAGE?: Namespace;
   FIREBASE_PROJECT?: string;
+  PREMIUM_TEST_UID_SHA256?: string;
   GEMINI_API_KEY: string;
   GEMINI_MODEL?: string;
   GEMINI_AUDIO_MODEL?: string;
@@ -111,7 +112,7 @@ export default {
     let charge: ReturnType<typeof meter>|undefined;
     if(request.method==="POST" && (env.USAGE || assistant || path==="/access")){
       if(!env.USAGE||!env.FIREBASE_PROJECT)return Response.json({error:"configuration"},{status:503});
-      const person=await identity(request,env.FIREBASE_PROJECT).catch(()=>null);
+      const person=await identity(request,env.FIREBASE_PROJECT,env.PREMIUM_TEST_UID_SHA256).catch(()=>null);
       if(!person)return Response.json({error:"session"},{status:401});
       charge=meter(env.USAGE,person,request);
       let data:unknown;

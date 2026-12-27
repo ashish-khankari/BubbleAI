@@ -5,6 +5,7 @@ import androidx.credentials.*
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.bubbleai.identity.Accounts
+import com.bubbleai.identity.Production
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import expo.modules.kotlin.functions.Coroutine
@@ -24,6 +25,18 @@ class BubbleAuthModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BubbleAuth")
     Function("current") { accounts.current() }
+    AsyncFunction("attestation") Coroutine { -> Production.token().await() }
+    AsyncFunction("diagnostics") { consent:Boolean, choice:String ->
+      val prefs=context.getSharedPreferences("diagnostics",Context.MODE_PRIVATE)
+      if(choice=="on"||choice=="off")prefs.edit().putBoolean("enabled",choice=="on").apply()
+      val enabled=consent && prefs.getBoolean("enabled",true)
+      Production.collection(context,enabled)
+      enabled
+    }
+    AsyncFunction("recordMetric") { event:String,count:Int ->
+      if(context.getSharedPreferences("diagnostics",Context.MODE_PRIVATE).getBoolean("enabled",true))
+        Production.event(context,event,count)
+    }
     Function("project") { accounts.project() }
     AsyncFunction("accessToken") Coroutine { uid: String -> accounts.accessToken(uid).await() }
     AsyncFunction("guest") Coroutine { -> runAuth { accounts.guest().await() } }

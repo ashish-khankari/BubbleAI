@@ -1,42 +1,16 @@
-/**
- * App Integrity / Firebase App Check token provider hook.
- *
- * For Play Internal Testing / production builds:
- * - Attach @react-native-firebase/app-check (configured with PlayIntegrityProvider)
- *   and return the token in `getAppIntegrityHeaders()`.
- * - The backend rejects unverified requests in production (`ALLOW_UNVERIFIED_DEV=false`).
- * - During local dev/mock testing with `ALLOW_UNVERIFIED_DEV=true`, headers remain empty
- *   and the app runs smoothly.
- */
+import {requireOptionalNativeModule} from "expo-modules-core";
+import {recordMetric} from "./monitoring";
 
-export type AppIntegrityTokenProvider = () => Promise<{
-  firebaseAppCheckToken?: string;
-  playIntegrityToken?: string;
-}>;
+const native=requireOptionalNativeModule<{attestation():Promise<string>}>("BubbleAuth");
 
-let customProvider: AppIntegrityTokenProvider | null = null;
-
-export function registerAppIntegrityProvider(
-  provider: AppIntegrityTokenProvider
-): void {
-  customProvider = provider;
-}
-
-export async function getAppIntegrityHeaders(): Promise<Record<string, string>> {
-  if (!customProvider) {
-    return {};
-  }
+// Never persist a bearer credential in JS. Firebase owns caching and refresh.
+export async function getAppIntegrityHeaders():Promise<Record<string,string>> {
   try {
-    const tokens = await customProvider();
-    const headers: Record<string, string> = {};
-    if (tokens.firebaseAppCheckToken) {
-      headers["X-Firebase-AppCheck"] = tokens.firebaseAppCheckToken;
-    }
-    if (tokens.playIntegrityToken) {
-      headers["X-Play-Integrity-Token"] = tokens.playIntegrityToken;
-    }
-    return headers;
+    const token=await native?.attestation();
+    if(!token)throw Error();
+    return {"X-Firebase-AppCheck":token};
   } catch {
-    return {};
+    recordMetric("app_check_failed");
+    throw Error("appcheck");
   }
 }

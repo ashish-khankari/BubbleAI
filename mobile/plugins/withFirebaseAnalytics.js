@@ -6,6 +6,7 @@ const {
 } = require("@expo/config-plugins");
 
 const googleServices = "com.google.gms:google-services:4.6.0";
+const crashPlugin = "com.google.firebase:firebase-crashlytics-gradle:3.0.8";
 const firebaseBom = "com.google.firebase:firebase-bom:35.3.0";
 
 function addDependency(source, entry) {
@@ -35,10 +36,16 @@ module.exports = function withFirebaseAnalytics(config) {
     mod.modResults.contents = plugin.test(source)
       ? source.replace(plugin, googleServices)
       : addDependency(source, "classpath('" + googleServices + "')");
+    const crash = /com\.google\.firebase:firebase-crashlytics-gradle:[^\x27"\s)]+/;
+    const gradle = mod.modResults.contents;
+    mod.modResults.contents = crash.test(gradle) ? gradle.replace(crash, crashPlugin) : addDependency(gradle, "classpath(\x27"+crashPlugin+"\x27)");
     return mod;
   });
   return withAppBuildGradle(config, (mod) => {
     let source = mod.modResults.contents;
+    if(!/apply plugin:\s*["\x27]com\.google\.firebase\.crashlytics/.test(source)){
+      source += "\napply plugin: \"com.google.firebase.crashlytics\"\n";
+    }
     // The SDK initializes via FirebaseInitProvider. React Native 0.76 needs
     // the Kotlin 2.0 plugin API, while Measurement publishes 2.4 metadata.
     // Package automatic Analytics without compiling app code against Measurement.

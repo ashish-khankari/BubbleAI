@@ -6,9 +6,8 @@ import { formatIsoWithOffset } from "../domain/dateParser";
 import { runLocalPreCheck } from "../domain/guardrails";
 import { validateClientParseResponse } from "../domain/voiceSchema";
 import { getOrCreateInstallId } from "./installId";
-import { getAppIntegrityHeaders } from "./appIntegrity";
 
-const CLIENT_TIMEOUT_MS = 9_000;
+const CLIENT_TIMEOUT_MS = 25_000;
 
 export function getConfiguredBackendUrl(): string {
   const fromEnv = process.env.EXPO_PUBLIC_BACKEND_URL?.trim();
@@ -97,14 +96,13 @@ export async function parseVoiceTranscript(input: {
 
   try {
     const installId = await getOrCreateInstallId();
-    const integrityHeaders = await getAppIntegrityHeaders();
+    const headers = await sessionHeaders(owner);
     const res = await fetch(backendUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Install-Id": installId,
-        ...integrityHeaders,
-        ...await sessionHeaders(owner),
+        ...headers,
       },
       body: JSON.stringify(payload),
       signal: controller.signal,

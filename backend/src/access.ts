@@ -13,7 +13,7 @@ type Ticket={bucket:string;tool:Tool;time:number;used?:boolean};
 export type Ledger={start?:number;paid?:boolean;briefAt?:number;briefDay?:string;tickets:Record<string,Ticket>};
 const keys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 
-export async function identity(req:Request,project:string):Promise<Identity> {
+export async function identity(req:Request,project:string,testOwnerHash?:string):Promise<Identity> {
   const auth=req.headers.get("Authorization");
   if(!auth){
     const id=req.headers.get("x-install-id")||"";
@@ -27,8 +27,21 @@ export async function identity(req:Request,project:string):Promise<Identity> {
   });
   if(!p.sub||p.sub.length>128||Number(p.auth_time)>Date.now()/1000+60||
     (p.firebase as {sign_in_provider?:string})?.sign_in_provider==="anonymous")throw Error("identity");
-  // Only trusted Firebase Admin claims can grant a paid period. No mobile override.
-  return {id:"user:"+p.sub,guest:false,paidStart:Number(p.bubblePremiumStart)||0,paidEnd:Number(p.bubblePremiumEnd)||0};
+  const normal={id:"user:"+p.sub,guest:false,paidStart:Number(p.bubblePremiumStart)||0,paidEnd:Number(p.bubblePremiumEnd)||0};
+  const now=Date.now();
+  if(normal.paidStart>0&&normal.paidStart<=now&&normal.paidEnd>now)return normal;
+
+  // The signed test grant gets its own ledger. It cannot record a purchase,
+  // consume a voice credit or change the start time in the real account.
+  const start=p.bubbleTestPremiumStart,end=p.bubbleTestPremiumEnd;
+  if(testOwnerHash&&typeof start==="number"&&typeof end==="number"&&
+      Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&
+      start>0&&start<=now&&end>now&&end-start<=30*day){
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(p.sub));
+    const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    if(hash===testOwnerHash)return {id:"test:"+p.sub,guest:false,paidStart:start,paidEnd:end};
+  }
+  return normal;
 }
 
 type Op = {action:"start"|"status"|"reserve"|"finish"|"release";tool?:Tool;key?:string;localDay?:string};
