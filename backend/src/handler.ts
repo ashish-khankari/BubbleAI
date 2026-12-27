@@ -70,7 +70,7 @@ function buildCorsHeaders(
     base["Vary"] = "Origin";
     base["Access-Control-Allow-Methods"] = "POST, OPTIONS";
     base["Access-Control-Allow-Headers"] =
-      "Content-Type, X-Install-Id, X-Firebase-AppCheck, X-Play-Integrity-Token";
+      "Content-Type, Authorization, X-Install-Id, X-Firebase-AppCheck, X-Request-Id, X-Local-Day";
     base["Access-Control-Max-Age"] = "3600";
   }
 

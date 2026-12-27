@@ -29,12 +29,12 @@ class BubbleAuthModule : Module() {
     AsyncFunction("diagnostics") { consent:Boolean, choice:String ->
       val prefs=context.getSharedPreferences("diagnostics",Context.MODE_PRIVATE)
       if(choice=="on"||choice=="off")prefs.edit().putBoolean("enabled",choice=="on").apply()
-      val enabled=consent && prefs.getBoolean("enabled",true)
+      val enabled=consent && prefs.getBoolean("enabled",false)
       Production.collection(context,enabled)
       enabled
     }
     AsyncFunction("recordMetric") { event:String,count:Int ->
-      if(context.getSharedPreferences("diagnostics",Context.MODE_PRIVATE).getBoolean("enabled",true))
+      if(context.getSharedPreferences("diagnostics",Context.MODE_PRIVATE).getBoolean("enabled",false))
         Production.event(context,event,count)
     }
     Function("project") { accounts.project() }

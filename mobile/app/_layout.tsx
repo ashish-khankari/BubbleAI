@@ -1,3 +1,4 @@
+import {startDiagnostics} from "../src/services/monitoring";
 import {AssistantProvider} from "../src/context/AssistantContext";
 import {AssistantPanel} from "../src/components/AssistantPanel";
 import React from "react";
@@ -22,7 +23,8 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({fade:false, duration:0});
 
 function AppShell() {
-  const { ready } = useApp();
+  const { ready,settings } = useApp();
+  React.useEffect(()=>{if(ready)return startDiagnostics(settings.consentAccepted)},[ready,settings.consentAccepted]);
   const reduced=useReducedMotion();
   const paper=usePaper();
 

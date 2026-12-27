@@ -9,7 +9,7 @@ import {
   validateAndSanitizeModelOutput,
 } from "../src/guardrails.js";
 
-import worker from "../src/worker.js";
+import worker, {createWorker} from "../src/worker.js";
 import {buildUserPrompt} from "../src/prompt.js";
 import {ParseRequestSchema} from "../src/schema.js";
 
@@ -561,8 +561,12 @@ test("Worker routes audio to the speech model and keeps typed messages on the or
       target:null,confidence:0.96,needs_clarification:false };
     return Response.json({ candidates:[{ content:{parts:[{text:JSON.stringify(data)}]} }] });
   });
-  const env={ GEMINI_API_KEY:"mock", ALLOW_UNVERIFIED_DEV:"true", GEMINI_MODEL:"text-model" };
-  const send=(path:string,body:string)=>worker.fetch(new Request("https://example.invalid/"+path,{
+  const {UsageLedger}=await import("../src/access.js");
+  let state:Ledger|undefined;
+  const obj=new UsageLedger({storage:{async get(){return state},async put(_,value){state=value}},blockConcurrencyWhile:fn=>fn()});
+  const mockWorker=createWorker({verify:async()=>true,identify:async()=>({...person,paidStart:Date.now()-60000,paidEnd:Date.now()+60000})});
+  const env={ GEMINI_API_KEY:"mock", FIREBASE_PROJECT:"test",FIREBASE_ANDROID_APP_ID:"test",USAGE:{idFromName:(n:string)=>n,get:()=>obj},GEMINI_MODEL:"text-model" };
+  const send=(path:string,body:string)=>mockWorker.fetch(new Request("https://example.invalid/"+path,{
     method:"POST",headers:BASE_HEADERS,body,
   }),env);
   const result=await send("parseAudio",JSON.stringify(audio));
@@ -665,8 +669,9 @@ test("Worker guest access cannot start a trial or incur image costs",async()=>{
     storage:{async get(){return state},async put(key,value){state=value}},
     blockConcurrencyWhile:async fn=>fn()
   });
-  const env={GEMINI_API_KEY:"test",FIREBASE_PROJECT:"demo",USAGE:{idFromName:(name:string)=>name,get:()=>obj}};
-  const send=(path:string,data:unknown)=>worker.fetch(new Request("https://example.test/"+path,{
+  const mockWorker=createWorker({verify:async()=>true,identify:identity});
+  const env={GEMINI_API_KEY:"test",FIREBASE_ANDROID_APP_ID:"test",FIREBASE_PROJECT:"demo",USAGE:{idFromName:(name:string)=>name,get:()=>obj}};
+  const send=(path:string,data:unknown)=>mockWorker.fetch(new Request("https://example.test/"+path,{
     method:"POST",headers:{"X-Install-Id":"inst_"+"1".repeat(32)},body:JSON.stringify(data)
   }),env);
   const access=await (await send("access",{start:true})).json() as {role:string};

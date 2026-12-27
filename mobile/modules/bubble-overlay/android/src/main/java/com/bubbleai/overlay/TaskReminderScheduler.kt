@@ -164,7 +164,7 @@ object TaskReminderScheduler {
         }
       }
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to parse remindersJson for taskId=$taskId", e)
+      ReminderDiagnostics.record(context, "reminder_failed")
       return
     }
     scheduleForTask(context, taskId, parsed)
@@ -304,7 +304,7 @@ object TaskReminderScheduler {
               dueNowToFire.add(item)
             }
           }
-          // Older than 10 minutes -> expired, drop silently
+          else -> ReminderDiagnostics.record(context, "reminder_missed")
         }
       }
       writeAllLocked(context, keep)
@@ -330,7 +330,9 @@ object TaskReminderScheduler {
         when {
           item.triggerAtMs <= now + 500L -> {
             cancelAlarmPendingIntent(context, item.reminderId)
-            if (now - item.triggerAtMs <= 10 * 60_000L && markFiredIfNewLocked(context, item.reminderId)) {
+            if (now - item.triggerAtMs > 10 * 60_000L) {
+              ReminderDiagnostics.record(context, "reminder_missed")
+            } else if (markFiredIfNewLocked(context, item.reminderId)) {
               dueNow.add(item)
             }
           }
@@ -454,7 +456,7 @@ object TaskReminderScheduler {
         Manifest.permission.POST_NOTIFICATIONS
       ) == PackageManager.PERMISSION_GRANTED
       if (!granted) {
-        Log.w(TAG, "POST_NOTIFICATIONS denied; skipping notification for taskId=${reminder.taskId}")
+        ReminderDiagnostics.record(context, "reminder_blocked")
         return
       }
     }
@@ -468,7 +470,10 @@ object TaskReminderScheduler {
     val channelId = ReminderAudio.channel(context, prefs, reminder.kind)
     val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(channelId)
     if (channel == null || channel.importance == NotificationManager.IMPORTANCE_NONE ||
-      !NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+      !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+      ReminderDiagnostics.record(context, "reminder_blocked")
+      return
+    }
 
     // Tap notification body -> open Bubble AI straight to this task (or main Tasks tab for test)
     val openUri = if (reminder.kind != "test" && reminder.taskId.isNotBlank() && reminder.taskId != "__test__") {
@@ -541,14 +546,15 @@ object TaskReminderScheduler {
 
     try {
       NotificationManagerCompat.from(context).notify(NOTIF_TAG, notifId, builder.build())
+      ReminderDiagnostics.record(context, "reminder_posted")
+      if (System.currentTimeMillis() - reminder.triggerAtMs > 60_000L) ReminderDiagnostics.record(context, "reminder_late")
       if (!early) ReminderPresentation.show(context.applicationContext, reminder, prefs,
         canSpeak = channel.sound != null && channel.importance >= NotificationManager.IMPORTANCE_DEFAULT,
         preview = preview)
-      Log.i(TAG, "Posted reminder notification id=$notifId taskId=${reminder.taskId} kind=${reminder.kind}")
     } catch (e: SecurityException) {
-      Log.w(TAG, "SecurityException posting notification", e)
+      ReminderDiagnostics.record(context, "reminder_blocked")
     } catch (e: Exception) {
-      Log.w(TAG, "Failed posting notification", e)
+      ReminderDiagnostics.record(context, "reminder_failed")
     }
   }
 
@@ -618,10 +624,9 @@ object TaskReminderScheduler {
           item.triggerAtMs,
           pi
         )
+        ReminderDiagnostics.record(context, "reminder_inexact")
       }
-      Log.i(TAG, "Scheduled alarmClock reminderId=${item.reminderId} at=${item.triggerAtMs} exact=${canScheduleExactAlarms(appCtx)}")
     } catch (e: SecurityException) {
-      Log.w(TAG, "setAlarmClock rejected by OS; falling back to setExactAndAllowWhileIdle/setAndAllowWhileIdle", e)
       try {
         AlarmManagerCompat.setAndAllowWhileIdle(
           am,
@@ -629,13 +634,16 @@ object TaskReminderScheduler {
           item.triggerAtMs,
           pi
         )
+        ReminderDiagnostics.record(context, "reminder_inexact")
       } catch (_: Exception) {
+        ReminderDiagnostics.record(context, "reminder_failed")
         return false
       }
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to schedule alarm reminderId=${item.reminderId}", e)
+      ReminderDiagnostics.record(context, "reminder_failed")
       return false
     }
+    ReminderDiagnostics.record(context, "reminder_scheduled")
     return true
   }
 

@@ -1,3 +1,4 @@
+import {recordMetric} from "../services/monitoring";
 import {assistantNative,clearAssistant} from "../services/assistant";
 import React, {createContext, useCallback, useContext, useEffect, useState} from "react";
 import {AppState} from "react-native";
@@ -102,6 +103,7 @@ export function AuthProvider({children}: React.PropsWithChildren) {
         } else if(action==="now" || action==="enable" || action==="restore") await reloadTaskList();
       } catch(e) {
         status=backupFailure(e);
+        if(!isOffline)recordMetric("backup_failed");
       }
       try {
         const row=await backupState(uid);

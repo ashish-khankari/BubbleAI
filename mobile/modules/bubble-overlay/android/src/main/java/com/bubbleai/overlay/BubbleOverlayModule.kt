@@ -167,6 +167,7 @@ class BubbleOverlayModule : Module() {
       unregisterBridgeReceiver()
     }
 
+    AsyncFunction("reminderMetrics") { drain:Boolean, reset:Boolean -> ReminderDiagnostics.snapshot(reactContext,drain,reset) }
     AsyncFunction("profile") { json: String -> AssistantReceiver.sync(reactContext,json) }
     AsyncFunction("takeVoice") { tool:String ->
       val ctx=reactContext

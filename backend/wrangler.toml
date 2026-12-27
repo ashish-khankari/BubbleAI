@@ -5,7 +5,9 @@ compatibility_date = "2025-01-01"
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_AUDIO_MODEL = "gemini-3.1-flash-lite"
-ALLOW_UNVERIFIED_DEV = "true"
+FIREBASE_ANDROID_APP_ID = "1:731206689893:android:9f581f81bd46cf22ae928c"
+DAILY_AI_USD = "1"
+DAILY_AI_CALLS = "1000"
 FIREBASE_PROJECT = "bubble-ai-6596c"
 PREMIUM_TEST_UID_SHA256 = "7e07b0f87d50c266e0fcd4ed919a682316b872ab230de88a4169b2bde30d2c4b"
 
@@ -16,3 +18,21 @@ class_name = "UsageLedger"
 [[migrations]]
 tag = "usage-v1"
 new_sqlite_classes = ["UsageLedger"]
+
+[[durable_objects.bindings]]
+name = "METRICS"
+class_name = "Operations"
+
+[[migrations]]
+tag = "operations-v1"
+new_sqlite_classes = ["Operations"]
+
+[[ratelimits]]
+name = "EDGE_LIMIT"
+namespace_id = "73120668"
+simple = { limit = 120, period = 60 }
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1

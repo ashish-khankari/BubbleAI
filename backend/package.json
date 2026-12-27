@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev": "tsx src/devServer.ts",
     "premium": "node --disable-warning=DEP0040 --import tsx scripts/premium.cjs",
-    "test": "node --test --import tsx tests/backend.test.ts tests/premium.test.cjs",
+    "test": "node --test --import tsx tests/backend.test.ts tests/premium.test.cjs tests/monitoring.test.ts",
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
     "deploy": "npm run build && firebase deploy --only functions"

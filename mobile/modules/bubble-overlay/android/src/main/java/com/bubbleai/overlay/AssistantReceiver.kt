@@ -36,7 +36,11 @@ class AssistantReceiver:BroadcastReceiver(){
       for((key,e) in upcoming){
         val time=e.getLong("at")
         if(time>System.currentTimeMillis()&&(json==null||previous[key]?.optLong("at")!=time||old.optString("owner")!=next.optString("owner")))
-          mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pending(c,key))
+          try {
+            mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pending(c,key))
+            ReminderDiagnostics.record(c,"reminder_scheduled")
+            ReminderDiagnostics.record(c,"reminder_inexact")
+          } catch(e:Exception){ ReminderDiagnostics.record(c,"reminder_failed"); throw e }
       }
     }
   }
@@ -44,14 +48,15 @@ class AssistantReceiver:BroadcastReceiver(){
     val key=intent.data?.lastPathSegment?:return
     val result=goAsync()
     thread {
-      try { post(c,key) } catch(_:Exception){} finally {result.finish()}
+      try { post(c,key) } catch(_:SecurityException){ReminderDiagnostics.record(c,"reminder_blocked")} catch(_:Exception){ReminderDiagnostics.record(c,"reminder_failed")} finally {result.finish()}
     }
   }
   private fun post(c:Context,key:String){
     val state=AssistantBridge.state(c)
     val row=entries(state)[key]?:return
     val now=System.currentTimeMillis()
-    if(now<row.getLong("at")||now>=row.getLong("expires"))return
+    if(now<row.getLong("at"))return
+    if(now>=row.getLong("expires")){ReminderDiagnostics.record(c,"reminder_missed");return}
     val tool=row.getString("tool")
     if(visible && tool!="follow")return
     val task=row.optString("task")
@@ -76,6 +81,13 @@ class AssistantReceiver:BroadcastReceiver(){
       .setContentTitle("Bubble AI").setContentText(row.getString("message")).setAutoCancel(true)
       .setTimeoutAfter(row.getLong("expires")-now).setVisibility(Notification.VISIBILITY_PRIVATE)
       .setContentIntent(tap).build()
-    if(entries(AssistantBridge.state(c))[key]?.optLong("at")==row.optLong("at"))mgr.notify(id(key),notification)
+    if(entries(AssistantBridge.state(c))[key]?.optLong("at")==row.optLong("at")){
+      if(!mgr.areNotificationsEnabled() || mgr.getNotificationChannel(channel)?.importance==NotificationManager.IMPORTANCE_NONE){
+        ReminderDiagnostics.record(c,"reminder_blocked");return
+      }
+      mgr.notify(id(key),notification)
+      ReminderDiagnostics.record(c,"reminder_posted")
+      if(now-row.getLong("at")>60_000L)ReminderDiagnostics.record(c,"reminder_late")
+    }
   }
 }

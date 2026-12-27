@@ -1,3 +1,4 @@
+import type {Metering,UsageMetadata} from "./monitoring.js";
 import {z} from "zod";
 
 const base=z.object({
@@ -41,8 +42,9 @@ export function validateResult(input:Input,data:unknown){
     out.moves.some(x=>!valid.has(x.id)||!input.choices.includes(x.time))))throw Error("moves");
   return out;
 }
-export async function generate(input:Input,apiKey:string,model="gemini-3.5-flash-lite"){
+export async function generate(input:Input,apiKey:string,model="gemini-3.5-flash-lite",meter?:Metering){
   const {image,...context}=input;
+  meter?.(model);
   const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},signal:AbortSignal.timeout(22000),
     body:JSON.stringify({
@@ -52,6 +54,7 @@ export async function generate(input:Input,apiKey:string,model="gemini-3.5-flash
     })
   });
   if(!res.ok)throw Error("model");
-  const body=await res.json() as {candidates?:{content:{parts:{text?:string}[]}}[]};
+  const body=await res.json() as {usageMetadata?:UsageMetadata;candidates?:{content:{parts:{text?:string}[]}}[]};
+  if(body.usageMetadata)meter?.(model,body.usageMetadata);
   return validateResult(input,JSON.parse(body.candidates?.[0].content.parts.map(p=>p.text).join("")||""));
 }

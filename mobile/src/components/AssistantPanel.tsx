@@ -78,7 +78,7 @@ function Plan(){
   return <>
     <Copy kind="title">{ended?tr("Your trial has ended","ट्रायल खत्म हो गया","ट्रायल संपले"):roles[status?.role||(guest?"guest":"free")]}</Copy>
     {(a.failed||!status||isOffline)&&<Box>
-      <Copy>{tr("Connect to check your latest usage. Basic voice and manual entry remain available.","उपयोग देखने के लिए कनेक्ट करें।","वापर पाहण्यासाठी कनेक्ट करा.")}</Copy>
+      <Copy>{a.verificationFailed?tr("We couldn’t verify this copy of Bubble. Check your connection and update through Google Play. You can still use Basic voice and type tasks.","ऐप की पुष्टि नहीं हुई। कनेक्शन जाँचें और Google Play से अपडेट करें। आप बोलकर या लिखकर काम जोड़ सकते हैं।","ॲपची पडताळणी झाली नाही. कनेक्शन तपासा आणि Google Play वरून अपडेट करा. बोलून किंवा लिहून कामे जोडा."):tr("Connect to check your latest usage. Basic voice and manual entry remain available.","उपयोग देखने के लिए कनेक्ट करें।","वापर पाहण्यासाठी कनेक्ट करा.")}</Copy>
       <Button secondary label={tr("Refresh","फिर जाँचें","पुन्हा तपासा")} press={()=>act(async()=>{if(!await a.refresh())throw Error()})}/>
     </Box>}
     {guest?<Box><Copy>{tr("Your tasks stay on this phone. Sign in for automatic backup and a seven-day trial you can start when ready.","काम इस फ़ोन पर हैं। बैकअप और ट्रायल के लिए साइन इन करें।","कामे या फोनवर आहेत. बॅकअप आणि ट्रायलसाठी साइन इन करा.")}</Copy>

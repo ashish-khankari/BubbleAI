@@ -6,14 +6,27 @@ export type Feature=typeof features[number];
 export type Page="home"|"plan"|"basic"|"follow"|"memory"|"brief"|"import"|"move"|"privacy";
 export type Access={
   role:"guest"|"free"|"trial"|"premium";
-  eligible:boolean;now:number;end:number;reset:number;remaining:Record<Feature,number>;counts:Record<Feature,number>;
+  testPremium?:boolean;eligible:boolean;now:number;end:number;reset:number;remaining:Record<Feature,number>;counts:Record<Feature,number>;
 };
 export type Check={id:string;due:string|null;times:number[];question:string};
 export type Overview={summary:string;ids:string[];date:string;stamp:string};
 export type Preferences={
+  trackedTrial?:number;trackedExpiry?:number;trackedPremium?:boolean;
   checks:Check[];memory:boolean;facts:string[];morning:boolean;hour:number;
   cached?:Access;dismissed?:boolean;trialAlert:boolean;seen?:number;endingSeen?:number;brief?:Overview;lastEnd?:number;
 };
+export function planEvent(p:Preferences,status:Access){
+  if(status.testPremium)return;
+  if(status.role==="trial" && status.end && p.trackedTrial!==status.end){
+    return {code:"trial_activated" as const,patch:{trackedTrial:status.end}};
+  }
+  if(status.role==="premium" && !p.trackedPremium){
+    return {code:p.lastEnd?"trial_converted" as const:"premium_activated" as const,patch:{trackedPremium:true}};
+  }
+  if(status.role==="free" && !p.trackedPremium && status.end && status.end<=status.now && p.lastEnd===status.end && p.trackedExpiry!==status.end){
+    return {code:"trial_expired" as const,patch:{trackedExpiry:status.end}};
+  }
+}
 export function defaults():Preferences{
   return {checks:[],facts:[],memory:false,morning:false,hour:8,trialAlert:false};
 }

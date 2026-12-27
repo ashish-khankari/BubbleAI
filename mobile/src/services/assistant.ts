@@ -1,3 +1,4 @@
+import {recordMetric} from "./monitoring";
 import {getAppIntegrityHeaders} from "./appIntegrity";
 import {requireNativeModule,requireOptionalNativeModule} from "expo-modules-core";
 import * as Crypto from "expo-crypto";
@@ -22,18 +23,25 @@ export const events=new Set<()=>void>();
 export function refreshUsage(){events.forEach(fn=>fn())}
 export async function postAssistant(base:string,owner:string,path:"access"|"assist",input:unknown){
   if(!/^https:\/\/[^?#]+\/parseVoice\/?$/.test(base))throw Error("configuration");
+  const install=await getOrCreateInstallId();
+  const headers=await sessionHeaders(owner);
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
   try{
-    const install=await getOrCreateInstallId();
     const res=await fetch(base.replace(/\/parseVoice\/?$/,"/"+path),{
-      method:"POST",headers:{"Content-Type":"application/json","X-Install-Id":install,...await sessionHeaders(owner)},
+      method:"POST",headers:{"Content-Type":"application/json","X-Install-Id":install,...headers},
       body:JSON.stringify(input),signal:controller.signal});
     if(owner!==currentOwner())throw Error("session");
+    if(res.status===401 && (await res.json().catch(()=>null))?.error==="app_verification"){
+      recordMetric("app_check_failed");throw Error("appcheck");
+    }
     if(!res.ok)throw Error(res.status===429?"limit":res.status===401?"session":"service");
     const value=await res.json();
     const status:Access=path==="assist"?value.access:value;
     if(!status?.remaining||!Number.isFinite(status.now)||owner!==currentOwner())throw Error("session");
     return {status,result:value.result};
+  }catch(error){
+    if(!(error instanceof Error && ["limit","appcheck","session"].includes(error.message)))recordMetric("ai_unavailable");
+    throw error;
   }finally{clearTimeout(timer)}
 }
 async function storage(){

@@ -1,3 +1,4 @@
+import {recordMetric} from "./monitoring";
 import {sessionHeaders,refreshUsage} from "./assistant";
 import {currentOwner} from "./cloud";
 import Constants from "expo-constants";
@@ -92,11 +93,12 @@ export async function parseVoiceTranscript(input: {
   };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
+  let timer:ReturnType<typeof setTimeout>|undefined;
 
   try {
     const installId = await getOrCreateInstallId();
     const headers = await sessionHeaders(owner);
+    timer=setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
     const res = await fetch(backendUrl, {
       method: "POST",
       headers: {
@@ -109,6 +111,7 @@ export async function parseVoiceTranscript(input: {
     });
 
     if (owner!==currentOwner())return unavailable("server_error");
+    if(res.status>=500) recordMetric("ai_unavailable");
     if (!res.ok) return unavailable(res.status === 429 ? "rate_limited" : "server_error");
     const validated = validateClientParseResponse(await res.json(), refs);
     if (!validated.ok) return unavailable("server_error");
@@ -118,7 +121,8 @@ export async function parseVoiceTranscript(input: {
     }
 
     return { kind: "parsed", response: validated.data, mode: "backend" };
-  } catch {
+  } catch (error) {
+    if(!(error instanceof Error && ["appcheck","session"].includes(error.message)))recordMetric("ai_unavailable");
     return unavailable(controller.signal.aborted ? "timeout" : "offline");
   } finally {
     clearTimeout(timer);

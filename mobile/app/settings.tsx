@@ -1,3 +1,4 @@
+import {configureDiagnostics,diagnosticsSnapshot,reminderKeys} from "../src/services/monitoring";
 import {AssistantEntry} from "../src/components/AssistantPanel";
 import {usePaperDialog} from "../src/components/PaperDialog";
 import {paperStyles} from "../src/components/usePaper";
@@ -470,6 +471,7 @@ export default function SettingsScreen() {
 
         </>}
         {page===4 && <>
+        <DiagnosticsSettings/>
         <View style={styles.group}>
           <MetricRow
             label="Parser"
@@ -562,6 +564,55 @@ export default function SettingsScreen() {
       </Animated.ScrollView>
     </SafeAreaView>
   );
+}
+
+function DiagnosticsSettings(){
+  const [,styles]=useStyles();
+  const {settings,uiLocale}=useApp();
+  const [data,setData]=useState<Awaited<ReturnType<typeof diagnosticsSnapshot>>>();
+  const [busy,setBusy]=useState(false);
+  const tr=(en:string,hi:string,mr:string)=>({en,hi,mr})[uiLocale];
+  useFocusEffect(React.useCallback(()=>{
+    let active=true;
+    void diagnosticsSnapshot().then(value=>{if(active)setData(value)});
+    return ()=>{active=false};
+  },[]));
+  const labels=[
+    tr("Scheduled","शेड्यूल हुए","नियोजित"),tr("Flexible timing","लचीला समय","लवचिक वेळ"),
+    tr("Posted","भेजे गए","पाठवलेल्या"),tr("Over a minute late","एक मिनट से अधिक देर","एक मिनिटाहून उशीर"),
+    tr("Blocked","रोके गए","अवरोधित"),tr("Expired","समय बीत गया","वेळ निघून गेली"),
+    tr("Errors","त्रुटियाँ","त्रुटी")
+  ];
+  const title=tr("Share diagnostics","डायग्नोस्टिक्स साझा करें","निदान माहिती शेअर करा");
+  return <>
+    <Text style={styles.sectionLabel}>{tr("Reminder activity","रिमाइंडर गतिविधि","आठवणींची नोंद")}</Text>
+    <View style={styles.group}>
+      {reminderKeys.map((key,i)=><MetricRow key={key} label={labels[i]} value={String(data?.counts[key]??0)}/>)}
+      <View style={styles.row}><Text style={[styles.rowSub,{flex:1}]}>{tr(
+        "Counts on this phone include rescheduled alerts. Posted means Android accepted the notification. It may still have been silent.",
+        "दोबारा शेड्यूल किए गए अलर्ट भी गिने जाते हैं। भेजी गई सूचना साइलेंट भी हो सकती है।",
+        "पुन्हा नियोजित केलेल्या सूचनाही मोजल्या जातात. पाठवलेली सूचना मूक असू शकते."
+      )}</Text></View>
+      <View style={styles.divider}/>
+      <View style={styles.row}>
+        <View style={{flex:1}}>
+          <Text style={styles.metricLabel}>{title}</Text>
+          <Text style={styles.rowSub}>{tr(
+            "Send crash reports, usage events and reminder counts to Firebase. Custom events exclude task text and recordings.",
+            "Firebase को क्रैश रिपोर्ट, उपयोग और रिमाइंडर के आँकड़े भेजें। इन आँकड़ों में काम का टेक्स्ट या ऑडियो नहीं होता।",
+            "Firebase ला क्रॅश अहवाल, वापर आणि आठवणींची आकडेवारी पाठवा. आकडेवारीत कामाचा मजकूर वा ऑडिओ नसतो."
+          )}</Text>
+        </View>
+        <Switch accessibilityLabel={title} value={!!data?.enabled} disabled={!data||busy}
+          onValueChange={async on=>{
+            setBusy(true);
+            await configureDiagnostics(settings.consentAccepted,on?"on":"off");
+            setData(await diagnosticsSnapshot());
+            setBusy(false);
+          }}/>
+      </View>
+    </View>
+  </>;
 }
 
 function MetricRow({ label, value }: { label: string; value: string }) {

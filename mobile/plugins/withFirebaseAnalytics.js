@@ -20,6 +20,8 @@ module.exports = function withFirebaseAnalytics(config) {
   config = withAndroidManifest(config, (mod) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     for (const name of [
+      "firebase_crashlytics_collection_enabled",
+      "firebase_analytics_collection_enabled",
       "google_analytics_adid_collection_enabled",
       "google_analytics_default_allow_ad_personalization_signals",
     ]) {

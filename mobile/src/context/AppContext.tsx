@@ -1,3 +1,4 @@
+import {clearDiagnostics} from "../services/monitoring";
 import {clearAssistant} from "../services/assistant";
 import {matchesPreview} from "../domain/assistant";
 import {getDatabase} from "../db/database";
@@ -1191,6 +1192,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     await cancelAllAppNotifications();
     await clearAssistant();
+    await clearDiagnostics();
     await wipeAllLocalData();
     setRawTasks([]);
     setPendingConfirmation(null);

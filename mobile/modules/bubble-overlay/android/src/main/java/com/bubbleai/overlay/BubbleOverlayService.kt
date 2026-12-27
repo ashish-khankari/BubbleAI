@@ -132,8 +132,19 @@ class BubbleOverlayService : Service() {
     }
   }
 
+  private var previousCrashHandler: Thread.UncaughtExceptionHandler? = null
+  private var overlayHandler: Thread.UncaughtExceptionHandler? = null
+
   override fun onCreate() {
     super.onCreate()
+    Thread.getDefaultUncaughtExceptionHandler()?.let { previous ->
+      previousCrashHandler = previous
+      overlayHandler = Thread.UncaughtExceptionHandler { thread, error ->
+        try { ReminderDiagnostics.record(applicationContext, "overlay_crash") }
+        finally { previous.uncaughtException(thread, error) }
+      }
+      Thread.setDefaultUncaughtExceptionHandler(overlayHandler)
+    }
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     BubbleOverlayState.activeService = this
     BubbleOverlayState.isServiceRunning = true
@@ -303,6 +314,9 @@ class BubbleOverlayService : Service() {
   }
 
   override fun onDestroy() {
+    if (overlayHandler != null && Thread.getDefaultUncaughtExceptionHandler() === overlayHandler) {
+      Thread.setDefaultUncaughtExceptionHandler(previousCrashHandler)
+    }
     generation++
     basicVoice.cancel()
     val shouldRecover = BubbleOverlayState.isEnabled(this) && Settings.canDrawOverlays(this)

@@ -1,8 +1,10 @@
+import type {Metering,UsageMetadata} from "./monitoring.js";
 import { GEMINI_RESPONSE_JSON_SCHEMA, type ParseRequest } from "./schema.js";
 import { audioInstructions, audioResponseSchema } from "./audio.js";
 import { BUBBLE_AI_SYSTEM_PROMPT, buildUserPrompt } from "./prompt.js";
 
 export interface GeminiClientConfig {
+  meter?:Metering;
   apiKey: string;
   model?: string;
   endpointBase?: string;
@@ -27,6 +29,7 @@ const DEFAULT_ENDPOINT_BASE =
   "https://generativelanguage.googleapis.com/v1beta/models";
 
 interface GeminiApiResponse {
+  usageMetadata?:UsageMetadata;
   promptFeedback?: {
     blockReason?: string;
   };
@@ -99,6 +102,7 @@ export function createGeminiClient(config: GeminiClientConfig): LlmClient {
           },
         };
 
+        config.meter?.(model);
         const response = await fetch(url, {
           method: "POST",
           headers: {
@@ -115,6 +119,7 @@ export function createGeminiClient(config: GeminiClientConfig): LlmClient {
         }
 
         const payload = (await response.json()) as GeminiApiResponse;
+        if(payload.usageMetadata)config.meter?.(model,payload.usageMetadata);
 
         if (payload.promptFeedback?.blockReason) {
           return { kind: "safety_blocked" };

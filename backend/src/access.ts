@@ -10,7 +10,7 @@ const limits:Record<Role, number[]>={
 };
 export type Identity={id:string;guest:boolean;paidStart:number;paidEnd:number};
 type Ticket={bucket:string;tool:Tool;time:number;used?:boolean};
-export type Ledger={start?:number;paid?:boolean;briefAt?:number;briefDay?:string;tickets:Record<string,Ticket>};
+export type Ledger={requests?:number[];start?:number;paid?:boolean;briefAt?:number;briefDay?:string;tickets:Record<string,Ticket>};
 const keys=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 
 export async function identity(req:Request,project:string,testOwnerHash?:string):Promise<Identity> {
@@ -25,7 +25,8 @@ export async function identity(req:Request,project:string,testOwnerHash?:string)
     issuer:"https://securetoken.google.com/"+project,audience:project,algorithms:["RS256"],
     requiredClaims:["sub","iat","exp","auth_time"]
   });
-  if(!p.sub||p.sub.length>128||Number(p.auth_time)>Date.now()/1000+60||
+  if(!p.sub||p.sub.length>128||typeof p.auth_time!=="number"||typeof p.iat!=="number"||
+    p.auth_time>Date.now()/1000+60||p.iat>Date.now()/1000+60||
     (p.firebase as {sign_in_provider?:string})?.sign_in_provider==="anonymous")throw Error("identity");
   const normal={id:"user:"+p.sub,guest:false,paidStart:Number(p.bubblePremiumStart)||0,paidEnd:Number(p.bubblePremiumEnd)||0};
   const now=Date.now();
@@ -66,17 +67,20 @@ export function stepAccess(state:Ledger, person:Identity, op:Op, now:number){
       remaining[t]=Math.max(0,counts[t]-Object.values(state.tickets).filter(x=>x.bucket===bucket(t)).length);
     });
     if(state.briefAt && (state.briefDay===op.localDay||now-state.briefAt<3600000))remaining.brief=0;
-    return {now,role,eligible:role==="free"&&!state.start&&!state.paid,
+    return {now,role,testPremium:person.id.startsWith("test:"),eligible:role==="free"&&!state.start&&!state.paid,
       end:active?person.paidEnd:end,reset:role==="trial"?Math.min(end,period+(n+1)*day):active?person.paidEnd:0,
       counts,remaining};
   }
   let error="";
   const {key,tool}=op;
   if(op.action==="reserve"){
-    if(!key||!tool||!tools.includes(tool)||!/^[\w-]{12,80}$/.test(key))error="invalid";
+    // Count attempts as well as successful requests, including failed/released model calls.
+    state.requests=(state.requests??[]).filter(t=>t>now-day);
+    if(state.requests.length>=200||state.requests.filter(t=>t>now-3600000).length>=30)error="rate";
+    else if(!key||!tool||!tools.includes(tool)||!/^[\w-]{12,80}$/.test(key))error="invalid";
     else if(state.tickets[key])error="duplicate";
     else if(!snapshot().remaining[tool] || (tool==="brief"&&Object.values(state.tickets).some(t=>!t.used&&t.tool==="brief")))error="limit";
-    else state.tickets[key]={time:now,tool,bucket:bucket(tool)};
+    else {state.requests.push(now);state.tickets[key]={time:now,tool,bucket:bucket(tool)}}
   }else if(key&&(op.action==="finish"||op.action==="release")){
     const t=state.tickets[key];
     if(!t)error="expired";

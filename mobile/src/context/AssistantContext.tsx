@@ -1,8 +1,9 @@
+import {recordMetric} from "../services/monitoring";
 import React,{createContext,useCallback,useContext,useEffect,useRef,useState} from "react";
 import {AppState,Linking} from "react-native";
 import {useApp} from "./AppContext";
 import {useAuth} from "./AuthContext";
-import {alerts,day,defaults,effective,type Access,type Feature,type Page,type Preferences} from "../domain/assistant";
+import {alerts,day,defaults,effective,planEvent,type Access,type Feature,type Page,type Preferences} from "../domain/assistant";
 import {formatIsoWithOffset} from "../domain/dateParser";
 import {getConfiguredBackendUrl} from "../services/aiClient";
 import {assistantNative,events,postAssistant,readPrefs,writePrefs} from "../services/assistant";
@@ -29,12 +30,13 @@ function useController(owner:string){
   const [prefs,setPrefs]=useState(defaults);
   const latest=useRef(prefs);
   const [loaded,setLoaded]=useState(false);
+  const [verificationFailed,setVerificationFailed]=useState(false);
   const [failed,setFailed]=useState(false);
   const [clock,setClock]=useState(Date.now);
   const [raw,setRaw]=useState<Access|null>(null);
   const shift=useRef(0),active=useRef(true),chain=useRef(Promise.resolve());
   if(session!==owner){
-    returnTo.current=null;setSession(owner);setPrefs(defaults());setLoaded(false);setRaw(null);setFailed(false);setRoute(null);shift.current=0;
+    returnTo.current=null;setSession(owner);setPrefs(defaults());setLoaded(false);setRaw(null);setFailed(false);setVerificationFailed(false);setRoute(null);shift.current=0;
   }
   const now=clock+shift.current;
   const access=effective(raw,now);
@@ -66,14 +68,14 @@ function useController(owner:string){
     shift.current=status.now-local;
     setClock(local);
     setRaw(old=>old&&old.now>status.now?old:status);
-    setFailed(false);
+    setFailed(false);setVerificationFailed(false);
   },[owner]);
   const refresh=useCallback(async(start=false)=>{
     try{
       const response=await postAssistant(getConfiguredBackendUrl(),owner,"access",{start});
       accept(response.status);
       return response.status;
-    }catch(e){setFailed(true);if(start)throw e;return null}
+    }catch(e){setVerificationFailed(e instanceof Error && e.message==="appcheck");setFailed(true);if(start)throw e;return null}
   },[owner,accept]);
   async function run(tool:Exclude<Feature,"voice">,input:object){
     if(isOffline)throw Error("offline");
@@ -108,7 +110,9 @@ function useController(owner:string){
   },[raw,isOffline,refresh]);
   useEffect(()=>{
     if(!loaded||!raw||raw===prefs.cached)return;
-    void save({cached:raw,...(raw.role==="trial"?{lastEnd:raw.end}:{})}).catch(()=>setFailed(true));
+    const event=planEvent(latest.current,raw);
+    void save({cached:raw,...event?.patch,...(raw.role==="trial"?{lastEnd:raw.end}:{})})
+      .then(()=>{if(event)recordMetric(event.code)}).catch(()=>setFailed(true));
   },[loaded,raw,save]);
   const plan=access||effective(prefs.cached??null,now);
   useEffect(()=>{
@@ -135,5 +139,5 @@ function useController(owner:string){
     const listener=Linking.addEventListener("url",e=>void receive(e.url).catch(()=>{}));
     return ()=>{live=false;listener.remove()};
   },[available,owner,settings.onboardingCompleted]);
-  return {owner,access:plan,now,failed,loaded,prefs,route,open,close,resume,save,refresh,run};
+  return {owner,access:plan,now,failed,verificationFailed,loaded,prefs,route,open,close,resume,save,refresh,run};
 }

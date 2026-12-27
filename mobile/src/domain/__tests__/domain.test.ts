@@ -937,7 +937,7 @@ test("The plan comparison matches backup and the active AI allowances",()=>{
   }
 });
 
-import {alerts,defaults,day,effective,followTimes,freeSlots,matchesPreview,flexible,type Access} from "../assistant";
+import {planEvent,alerts,defaults,day,effective,followTimes,freeSlots,matchesPreview,flexible,type Access} from "../assistant";
 
 test("Trial expiry removes new AI access, preserves approved local checks and skips moved tasks",()=>{
   const now=new Date(2026,7,3,10,15).getTime();
@@ -973,4 +973,24 @@ test("Preview protects scheduled commitments and refuses stale, overlapping or d
   assert.ok(!flexible({...task,recurrence:"daily"},now));
   assert.ok(!flexible({...task,priority:"high"},now));
   assert.ok(!flexible({...task,title:"Exam deadline"},now));
+});
+
+test("trial and Premium signals ignore test grants, refreshes and renewals",()=>{
+  const now=Date.UTC(2026,0,1);
+  const remaining={voice:7,text:7,follow:5,memory:5,image:3,brief:7,move:3};
+  const trial:Access={role:"trial",eligible:false,now,end:now+7*day,reset:now+day,counts:remaining,remaining};
+  const first=planEvent(defaults(),trial);
+  assert.equal(first?.code,"trial_activated");
+  const seen={...defaults(),lastEnd:trial.end,...first?.patch};
+  assert.equal(planEvent(seen,trial),undefined);
+  const premium:Access={...trial,role:"premium",end:now+30*day};
+  assert.equal(planEvent(seen,{...premium,testPremium:true}),undefined);
+  const conversion=planEvent(seen,premium);
+  assert.equal(conversion?.code,"trial_converted");
+  assert.equal(planEvent({...seen,...conversion?.patch},{...premium,end:now+60*day}),undefined);
+  assert.equal(planEvent(defaults(),premium)?.code,"premium_activated");
+  const free:Access={...trial,role:"free",now:trial.end};
+  const expired=planEvent(seen,free);
+  assert.equal(expired?.code,"trial_expired");
+  assert.equal(planEvent({...seen,...expired?.patch},free),undefined);
 });

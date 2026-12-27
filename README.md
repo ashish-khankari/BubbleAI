@@ -68,7 +68,7 @@ Bubble AI/
 2. Both microphones use Android AudioRecord. After separate opt-in, Bubble sends up to 20 seconds of audio over HTTPS through the Worker to Gemini. Cancelling before upload discards the clip. Bubble keeps no audio files. Google processes requests under its Gemini API terms.
 3. **Zero server transcript logs:** `backend/src/handler.ts` logs only `{ ts, status, code, intent, latency_ms }` — never transcripts, task titles, or notes.
 4. The Worker checks the audio format and length, validates the returned transcript and task fields, and verifies referenced IDs. Clear new voice tasks auto-save after three seconds, or five seconds for a batch. Ambiguous results, matches with existing tasks and changes require confirmation.
-5. Both routes share per-install quotas. The current development configuration permits unverified clients. The native uploader supplies an installation ID. Production attestation needs both a native token provider and a configured backend verifier.
+5. The production Worker requires Firebase App Check on all four AI and access routes. Signed-in users also send a Firebase ID token. The main app and the floating mic obtain tokens through the same Android provider. Follow the [production release and monitoring guide](docs/PRODUCTION.md) before upgrading the Worker.
 
 > **Key hygiene tip:** If an API key was ever pasted into chat, screenshots, or shell history during prototyping, rotate it in Google AI Studio before distributing tester APKs.
 
@@ -273,7 +273,7 @@ Username accounts use the same Firebase password provider. The app normalizes th
 
 Place the Firebase Android client configuration for `com.bubbleai.app` at `mobile/google-services.json`. The file is ignored by Git and included in the local EAS upload. A fresh checkout needs its own copy. Never substitute a service account key.
 
-Expo prebuild copies this file into the generated Android app module. The `withFirebaseAnalytics` plugin pins Google Services and imports Analytics through the Firebase BoM. Analytics uses automatic SDK events, with advertising ID collection and ad personalization disabled. No task content is added to Analytics events.
+Expo prebuild copies this file into the generated Android app module. The `withFirebaseAnalytics` plugin pins Google Services and imports Analytics through the Firebase BoM. Analytics and Crashlytics sharing is off by default. Users can enable it under Activity & diagnostics. Custom events contain fixed names and counts. Advertising ID collection and ad personalization are disabled.
 
 To check the configuration locally, run `./gradlew :app:processDebugGoogleServices :app:processReleaseGoogleServices` in `mobile/android` after prebuild. A new native build is required to test Analytics delivery.
 
